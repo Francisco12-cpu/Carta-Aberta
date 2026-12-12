@@ -1,14 +1,16 @@
 "use strict";
 // ─────────────────────────────────────────────────────────────
-// Motor da carta: envelope, páginas, escrita letra a letra, cenas.
-// Textos em textos.js. Som em som.js.
-// Testes: ?pagina=N abre direto na página N (1 a 7). ?rapido=1 escreve tudo na hora.
+// Motor da carta: envelope, páginas, escrita letra a letra, desenhos,
+// chuva 3D e a cor do fim. Textos em textos.js, desenhos em desenhos.js,
+// som em som.js, mural em mural.js.
+// Testes: ?pagina=N abre direto na página N. ?rapido=1 escreve tudo na hora.
 // ─────────────────────────────────────────────────────────────
 const $ = (s) => document.querySelector(s);
 const Q = new URLSearchParams(location.search);
 const RAPIDO = Q.get("rapido") === "1";
 const REDUZIDO = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const TOTAL = 7;
+const PAGS = TEXTOS.paginas;
+const TOTAL = PAGS.length;
 const PARAR = Symbol("parar");
 
 const E = {
@@ -32,8 +34,7 @@ function H(tag, attrs = {}, pai) {
 function vivo(id) { if (id !== E.corrida) throw PARAR; }
 function pausa(ms, id) {
   return new Promise((ok, falha) => {
-    const fim = () => (id !== E.corrida ? falha(PARAR) : ok());
-    if (RAPIDO) return fim();
+    if (RAPIDO) return id !== E.corrida ? falha(PARAR) : ok();
     let t = 0;
     const passo = () => {
       if (id !== E.corrida) return falha(PARAR);
@@ -43,20 +44,22 @@ function pausa(ms, id) {
     passo();
   });
 }
+const espera = (ms) => new Promise((r) => setTimeout(r, RAPIDO ? 0 : ms));
+function semente(s) { return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
 function rolarAte(el) {
   const c = $("#conteudo");
   const fundo = el.offsetTop + el.offsetHeight + 120 - c.clientHeight;
-  if (fundo > c.scrollTop) c.scrollTo({ top: fundo, behavior: REDUZIDO ? "auto" : "smooth" });
+  if (fundo > c.scrollTop) c.scrollTo({ top: fundo, behavior: REDUZIDO || RAPIDO ? "auto" : "smooth" });
 }
 
-// escreve texto letra a letra; "{...}" vira um trecho que desbota depois
+// escreve texto letra a letra; "{...}" desbota depois, "[...]" borra (chuva)
 async function escrever(el, texto, id, vel = 30) {
-  const partes = texto.split(/(\{[^}]*\})/).filter(Boolean);
+  const partes = texto.split(/(\{[^}]*\}|\[[^\]]*\])/).filter(Boolean);
   let n = 0;
   for (const p of partes) {
-    const apaga = p.startsWith("{");
-    const alvo = apaga ? H("span", { class: "apaga" }, el) : el;
-    const txt = apaga ? p.slice(1, -1) : p;
+    const tipo = p[0] === "{" ? "apaga" : p[0] === "[" ? "borra" : "";
+    const alvo = tipo ? H("span", { class: tipo }, el) : el;
+    const txt = tipo ? p.slice(1, -1) : p;
     const no = document.createTextNode("");
     alvo.appendChild(no);
     for (const ch of txt) {
@@ -64,48 +67,113 @@ async function escrever(el, texto, id, vel = 30) {
       no.data += ch;
       if (E.apressar || RAPIDO) continue;
       if (++n % 3 === 0) Som.caneta();
+      if (n % 60 === 0) rolarAte(el);
       const d = ".!?".includes(ch) ? 380 : ",:;".includes(ch) ? 150 : vel;
       await new Promise((r) => setTimeout(r, d));
     }
-  }
-  if (n % 40 === 0) rolarAte(el);
-}
-
-// escreve uma lista de parágrafos e notas
-async function escreverLista(lista, pai, id) {
-  for (const item of lista) {
-    if (typeof item === "string") {
-      const p = H("p", { class: "txt" }, pai);
-      rolarAte(p);
-      await escrever(p, item, id);
-      rolarAte(p);
-      await pausa(500, id);
-    } else if (item.nota) {
-      const r = (Math.random() * 5 - 4).toFixed(1);
-      const n = H("span", { class: "nota", style: `--r:${r}deg` }, pai);
-      rolarAte(n);
-      await escrever(n, item.nota, id, 45);
-      await pausa(450, id);
-    }
+    if (tipo === "borra") requestAnimationFrame(() => alvo.classList.add("molhou"));
   }
 }
 
-function desenho(svg, pai, id, classe = "rabisco") {
-  const box = H("div", {}, pai);
-  box.innerHTML = svg;
+// ── desenhos ─────────────────────────────────────────────────
+// monta o SVG, duplica os traços (efeito lápis) e desenha em ordem
+function desenho(nome, pai) {
+  const box = H("div", { class: "caixa-desenho" }, pai);
+  box.innerHTML = DESENHOS[nome]();
   const el = box.firstElementChild;
-  el.classList.add(classe);
-  // cada traço começa depois do anterior
+  el.classList.add("rabisco", "d-" + nome);
+  const r = semente(nome.length * 31 + 7);
   let atraso = 0;
   el.querySelectorAll(".t").forEach((t) => {
     t.setAttribute("pathLength", "1");
     const dur = +(t.dataset.dur || .5);
-    t.style.setProperty("--dur", dur + "s");
-    t.style.setProperty("--atraso", atraso + "s");
-    atraso += dur * .8;
+    const sombra = t.cloneNode();
+    sombra.classList.add("lapis");
+    sombra.setAttribute("transform", `translate(${(r() * 1.6 - .8).toFixed(2)} ${(r() * 1.2 - .4).toFixed(2)})`);
+    for (const p of [t, sombra]) {
+      p.style.setProperty("--dur", dur + "s");
+      p.style.setProperty("--atraso", atraso + "s");
+    }
+    t.after(sombra);
+    atraso += dur * .75;
   });
   requestAnimationFrame(() => el.classList.add("desenha"));
-  return { el, dur: atraso * 1000 };
+  return { el, box, dur: atraso * 1000 + 300 };
+}
+
+async function mostrarDesenho(nome, pai, id) {
+  const d = desenho(nome, pai);
+  rolarAte(d.box);
+  let n = 0;
+  const t0 = performance.now();
+  while (performance.now() - t0 < d.dur && !E.apressar && !RAPIDO) {
+    vivo(id);
+    if (n++ % 2 === 0) Som.caneta();
+    await espera(110);
+  }
+  d.el.classList.add("cheia");
+  if (E.apressar || RAPIDO) d.el.classList.add("pronto");
+  await pausa(400, id);
+  return d;
+}
+
+// ── efeitos de página ────────────────────────────────────────
+const EFEITOS = {
+  // a sala de cima e as frases vão sumindo
+  async apagar(c, id) {
+    await pausa(600, id);
+    const cadeiras = [...c.querySelectorAll(".cadeira")].sort(() => Math.random() - .5);
+    const frases = [...c.querySelectorAll(".apaga")];
+    const cada = Math.ceil(cadeiras.length / (frases.length + 1));
+    let j = 0;
+    for (let i = 0; i < cadeiras.length; i++) {
+      cadeiras[i].classList.add("sumiu");
+      if (i > 0 && i % cada === 0 && frases[j]) frases[j++].classList.add("sumiu");
+      await pausa(120, id);
+    }
+    frases.forEach((f) => f.classList.add("sumiu"));
+  },
+  // os rabiscos se acalmam e viram uma linha só
+  async acalmar(c, id) {
+    const svg = c.querySelector(".d-estimulos");
+    if (!svg) return;
+    svg.classList.add("calmo");
+    Som.musica({ vol: .8 });
+    await pausa(2200, id);
+  },
+  // a página treme de raiva
+  async tremer(c, id) {
+    const f = $("#folha");
+    f.classList.remove("treme"); void f.offsetWidth; f.classList.add("treme");
+    Som.rasgo();
+    await pausa(700, id);
+  },
+};
+
+// escreve uma página comum: textos, notas, desenhos, efeitos e pausas
+async function escreverItens(itens, c, id) {
+  for (const item of itens) {
+    vivo(id);
+    if (typeof item === "string") {
+      const p = H("p", { class: "txt" }, c);
+      rolarAte(p);
+      await escrever(p, item, id);
+      rolarAte(p);
+      await pausa(550, id);
+    } else if (item.nota) {
+      const r = (Math.random() * 5 - 4).toFixed(1);
+      const n = H("span", { class: "nota", style: `--r:${r}deg` }, c);
+      rolarAte(n);
+      await escrever(n, item.nota, id, 45);
+      await pausa(450, id);
+    } else if (item.desenho) {
+      await mostrarDesenho(item.desenho, c, id);
+    } else if (item.efeito) {
+      await EFEITOS[item.efeito](c, id);
+    } else if (item.pausa) {
+      await pausa(item.pausa, id);
+    }
+  }
 }
 
 // manchas de café diferentes em cada página
@@ -123,7 +191,255 @@ function manchas(n) {
     H("div", { class: "pingo", style: `width:${t}px;height:${t * .9}px;left:${r() * 95}%;top:${r() * 95}%;` }, m);
   }
 }
-function semente(s) { return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
+
+// ── chuva 3D (canvas por cima da folha) ──────────────────────
+const Chuva = (() => {
+  let cv, g, gotas = [], molhados = [], alvo = 0, atual = 0, rodando = false, ult = 0, w = 0, h = 0, media = .016, cortou = 0, limite = 0;
+  function medir() {
+    const f = $("#folha").getBoundingClientRect();
+    w = f.width; h = f.height;
+    cv.width = w; cv.height = h;
+  }
+  function nova(z = Math.random()) {
+    return { x: Math.random() * (w + 80) - 40, y: -Math.random() * h, z: .25 + z * .75 };
+  }
+  function passo(t) {
+    const dt = Math.min(.05, (t - ult) / 1000 || .016); ult = t;
+    // celular lento: menos gotas (mantém a página leve)
+    media = media * .95 + dt * .05;
+    if (media > .034 && gotas.length > 40 && t - cortou > 1500) { gotas.length = Math.floor(gotas.length * .75); limite = gotas.length; cortou = t; }
+    atual += (alvo - atual) * Math.min(1, dt * .6);
+    g.clearRect(0, 0, w, h);
+    // manchas molhadas no papel, escorrendo devagar
+    for (const m of molhados) {
+      m.y += m.vy * dt; m.vida -= dt;
+      const a = Math.max(0, Math.min(1, m.vida / 3)) * .16;
+      g.fillStyle = `rgba(60,70,90,${a})`; g.beginPath(); g.ellipse(m.x, m.y, m.r * .8, m.r, 0, 0, 7); g.fill();
+      g.strokeStyle = `rgba(60,70,90,${a * .7})`; g.lineWidth = m.r * .35;
+      g.beginPath(); g.moveTo(m.x, m.y); g.lineTo(m.x, m.y - m.rastro); g.stroke();
+      m.rastro = Math.min(m.rastro + m.vy * dt, 90);
+    }
+    molhados = molhados.filter((m) => m.vida > 0);
+    // gotas: as de perto são maiores, mais rápidas e mais fortes (profundidade)
+    const n = Math.floor(gotas.length * atual);
+    g.lineCap = "round";
+    for (let i = 0; i < n; i++) {
+      const d = gotas[i];
+      const v = 520 + d.z * 900;
+      d.y += v * dt; d.x += v * .12 * dt;
+      const len = 8 + d.z * 26;
+      g.strokeStyle = `rgba(70,88,120,${.12 + d.z * .45})`;
+      g.lineWidth = .6 + d.z * 1.6;
+      g.beginPath(); g.moveTo(d.x, d.y); g.lineTo(d.x - len * .12, d.y - len); g.stroke();
+      if (d.y > h * (.35 + d.z * .65)) {
+        // pingo cai no papel: às vezes deixa uma mancha que escorre
+        if (d.z > .7 && Math.random() < .08 && molhados.length < 18)
+          molhados.push({ x: d.x, y: d.y, r: 4 + Math.random() * 7, vy: 6 + Math.random() * 14, vida: 4 + Math.random() * 4, rastro: 0 });
+        g.strokeStyle = `rgba(70,88,120,${.25 * d.z})`; g.lineWidth = 1;
+        g.beginPath(); g.ellipse(d.x, d.y, 5 * d.z, 1.6 * d.z, 0, 0, 7); g.stroke();
+        Object.assign(d, nova(d.z - .25));
+      }
+    }
+    if (atual < .01 && alvo === 0 && !molhados.length) { rodando = false; g.clearRect(0, 0, w, h); return; }
+    requestAnimationFrame(passo);
+  }
+  return {
+    ligar(forca = 1) {
+      if (!cv) { cv = $("#chuva"); g = cv.getContext("2d"); addEventListener("resize", medir); }
+      medir();
+      if (!limite) limite = w < 500 ? 90 : 140;
+      while (gotas.length < limite) gotas.push(nova());
+      alvo = forca;
+      Som.chuva(forca);
+      $("#folha").classList.toggle("chovendo", forca > .5);
+      if (!rodando) { rodando = true; ult = performance.now(); requestAnimationFrame(passo); }
+    },
+    desligar() { alvo = 0; Som.chuva(0); $("#folha").classList.remove("chovendo"); },
+  };
+})();
+
+// ── páginas especiais ────────────────────────────────────────
+const ESPECIAIS = {
+  // os dias, risquinho por risquinho, até a formatura
+  async dias(pg, c, id) {
+    const p = H("p", { class: "txt" }, c);
+    await escrever(p, pg.antes, id);
+    const cont = H("p", { class: "contador", texto: "dia 1" }, c);
+    const quando = H("p", { class: "contador-data" }, c);
+    const cv = H("canvas", { id: "riscos", "aria-hidden": "true" }, c);
+    const fim = H("p", { class: "fim-dias" }, c);
+    const depois = H("p", { class: "txt" }, c);
+
+    const ini = new Date(INICIO_AULAS + "T12:00");
+    const total = Math.round((new Date(FORMATURA + "T12:00") - ini) / 864e5) + 1;
+    const grupos = Math.ceil(total / 5);
+    const larg = c.clientWidth - parseFloat(getComputedStyle(c).paddingLeft) * 2;
+    const colunas = larg < 420 ? 14 : 18;
+    const linhas = Math.ceil(grupos / colunas);
+    const cw = larg / colunas, ch = Math.min(cw * 1.25, 34);
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    cv.width = larg * dpr; cv.height = linhas * ch * dpr;
+    cv.style.height = linhas * ch + "px";
+    const g = cv.getContext("2d");
+    g.scale(dpr, dpr);
+    g.lineCap = "round";
+    const r = semente(7);
+    const fmt = (i) => new Date(ini.getTime() + i * 864e5).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" });
+    function risco(i, cor, largura) {
+      const gi = Math.floor(i / 5), k = i % 5;
+      const x0 = (gi % colunas) * cw + cw * .18, y0 = Math.floor(gi / colunas) * ch + ch * .2;
+      const w = cw * .64, h = ch * .62;
+      g.strokeStyle = cor; g.lineWidth = largura;
+      g.beginPath();
+      if (k < 4) {
+        const x = x0 + k * (w / 3.4) + (r() - .5) * 1.5;
+        g.moveTo(x, y0 + (r() - .5) * 2); g.lineTo(x + (r() - .5) * 2, y0 + h);
+      } else {
+        g.moveTo(x0 - 2, y0 + h * .8); g.lineTo(x0 + w + 2, y0 + h * .15);
+      }
+      g.stroke();
+    }
+    let feitos = 0;
+    while (feitos < total - 1) {
+      vivo(id);
+      if (E.apressar || RAPIDO) {
+        while (feitos < total - 1) risco(feitos++, "rgba(42,31,20,.8)", 1.6);
+      } else {
+        const lote = feitos < 12 ? 1 : feitos < 60 ? 2 : feitos < 200 ? 5 : 14;
+        for (let j = 0; j < lote && feitos < total - 1; j++) risco(feitos++, "rgba(42,31,20,.8)", 1.6);
+        if (feitos < 40) Som.caneta();
+        await new Promise((ok) => setTimeout(ok, feitos < 12 ? 320 - feitos * 18 : 30));
+      }
+      cont.textContent = "dia " + feitos.toLocaleString("pt-BR");
+      quando.textContent = fmt(feitos - 1);
+      rolarAte(cv);
+    }
+    E.apressar = false;
+    await pausa(900, id);
+    risco(total - 1, "#b8861f", 3);
+    cont.textContent = "dia " + total.toLocaleString("pt-BR");
+    quando.textContent = fmt(total - 1);
+    Som.sinos();
+    fim.textContent = pg.fim;
+    fim.classList.add("ve");
+    rolarAte(fim);
+    await pausa(1600, id);
+    await escrever(depois, pg.depois, id);
+    rolarAte(depois);
+  },
+
+  // a máscara se desenha, ganha sombra e brilho, e depois cai da página
+  async mascara(pg, c, id) {
+    const d = await mostrarDesenho("mascara", c, id);
+    await pausa(600, id);
+    await escreverItens(pg.itens.slice(0, 2), c, id);
+    await pausa(800, id);
+    Som.queda();
+    d.el.classList.add("cai");
+    d.box.style.height = d.box.offsetHeight + "px";
+    d.box.style.transition = "height 1.4s ease .9s";
+    requestAnimationFrame(() => { d.box.style.height = "0px"; });
+    await pausa(1800, id);
+    Som.musica({ glock: true });
+    await escreverItens(pg.itens.slice(2), c, id);
+  },
+
+  // a chuva começa devagar e vai engrossando
+  async chuva(pg, c, id) {
+    Chuva.ligar(.35);
+    await pausa(1500, id);
+    await escreverItens(pg.itens.slice(0, 2), c, id);
+    Chuva.ligar(1);
+    await escreverItens(pg.itens.slice(2), c, id);
+  },
+
+  // caderninho de recortes da turma
+  async recortes(pg, c, id) {
+    const p = H("p", { class: "txt" }, c);
+    await escrever(p, pg.antes, id);
+    await pausa(500, id);
+    const album = H("div", { class: "album" }, c);
+    const r = semente(31);
+    for (const item of pg.lista) {
+      vivo(id);
+      const rot = (r() * 14 - 7).toFixed(1);
+      const fr = (r() * 12 - 6).toFixed(1);
+      const el = H("figure", { class: "recorte" + (item.grande ? " grande" : item.medio ? " medio" : ""), style: `--r:${rot}deg;margin:0` }, album);
+      H("span", { class: "fita", style: `--fr:${fr}deg` }, el);
+      H("img", { src: `img/recortes/${item.img}.png`, alt: "", decoding: "async" }, el);
+      el.addEventListener("click", () => {
+        el.classList.remove("balanca"); void el.offsetWidth; el.classList.add("balanca"); Som.cola();
+      });
+      if (!E.apressar && !RAPIDO) Som.cola();
+      rolarAte(el);
+      await pausa(650, id);
+    }
+  },
+
+  // fim: a chuva para, o céu abre e a carta ganha cor
+  async fim(pg, c, id) {
+    $("#btPular").hidden = true;
+    Chuva.desligar();
+    document.body.classList.add("cor");
+    Som.musica({ glock: true, pad: true });
+    const arco = H("div", { class: "arco-iris", html: `<svg viewBox="0 0 300 90" aria-hidden="true">
+      <path d="M20 88 A130 76 0 0 1 280 88" stroke="#e8a3a3" pathLength="1"/><path d="M34 88 A116 64 0 0 1 266 88" stroke="#ecd08e" pathLength="1"/>
+      <path d="M48 88 A102 52 0 0 1 252 88" stroke="#a9d3a5" pathLength="1"/><path d="M62 88 A88 40 0 0 1 238 88" stroke="#9cc3e6" pathLength="1"/></svg>` }, c);
+    requestAnimationFrame(() => arco.classList.add("abre"));
+    await pausa(2200, id);
+    await escreverItens(pg.itens, c, id);
+    const ass = H("span", { class: "assinatura", texto: TEXTOS.assinatura }, c);
+    rolarAte(ass);
+    await pausa(300, id);
+    ass.classList.add("escreve");
+    if (RAPIDO) ass.style.clipPath = "none";
+    for (let i = 0; i < 8 && !RAPIDO; i++) { Som.caneta(); await pausa(250, id); }
+    await pausa(700, id);
+    const box = H("div", { html: svgCarimbo() }, c);
+    const carimbo = box.firstElementChild;
+    rolarAte(carimbo);
+    await pausa(200, id);
+    carimbo.classList.add("bate");
+    Som.carimbo();
+    await pausa(1400, id);
+    const conv = H("p", { class: "txt convite" }, c);
+    rolarAte(conv);
+    await escrever(conv, TEXTOS.convite, id);
+    const acoes = H("div", { class: "acoes" }, c);
+    const bF = H("button", { class: "botao principal", type: "button", texto: TEXTOS.botoes.frase }, acoes);
+    const bM = H("button", { class: "botao", type: "button", texto: TEXTOS.botoes.mural }, acoes);
+    const acoes2 = H("div", { class: "acoes pequenas" }, c);
+    const b1 = H("button", { class: "botao", type: "button", texto: TEXTOS.botoes.denovo }, acoes2);
+    const b2 = H("button", { class: "botao", type: "button", texto: TEXTOS.botoes.copiar }, acoes2);
+    bF.addEventListener("click", () => Mural.abrirFormulario());
+    bM.addEventListener("click", () => Mural.abrirMural());
+    b1.addEventListener("click", () => { document.body.classList.remove("cor"); irPara(1); });
+    b2.addEventListener("click", async () => {
+      const link = location.origin + location.pathname;
+      try {
+        if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: document.title, url: link });
+        else { await navigator.clipboard.writeText(link); b2.textContent = TEXTOS.botoes.copiado; }
+      } catch (e) { /* a pessoa cancelou */ }
+    });
+    H("p", { class: "credito", texto: TEXTOS.credito }, c);
+    acoes.classList.add("ve"); acoes2.classList.add("ve");
+    rolarAte(acoes2);
+  },
+};
+
+function svgCarimbo() {
+  const c = TEXTOS.carimbo;
+  return `<svg viewBox="0 0 150 150" class="carimbo" aria-label="Carimbo 3INFO2 ${c.meio}">
+    <defs><path id="aroTxt" d="M75 75 m-55 0 a55 55 0 1 1 110 0 a55 55 0 1 1 -110 0"/></defs>
+    <g style="filter:url(#aspero)">
+      <circle class="aro" cx="75" cy="75" r="70" stroke-width="3"/>
+      <circle class="aro" cx="75" cy="75" r="44" stroke-width="1.2"/>
+      <text font-size="12.5" letter-spacing="2.2"><textPath href="#aroTxt">${c.volta}</textPath></text>
+      <text x="75" y="72" text-anchor="middle" font-size="17">3INFO2</text>
+      <text x="75" y="92" text-anchor="middle" font-size="15">${c.meio}</text>
+    </g>
+  </svg>`;
+}
 
 // ── navegação ────────────────────────────────────────────────
 function esperarVirar(id) {
@@ -148,17 +464,30 @@ async function irPara(n, comTransicao = true) {
     await new Promise((r) => setTimeout(r, 520));
     if (id !== E.corrida) return;
   }
-  c.classList.remove("sai", "entra");
+  const pg = PAGS[n - 1];
+  c.classList.remove("sai", "entra", "raiva");
   c.innerHTML = "";
   c.scrollTop = 0;
   void c.offsetWidth;
   c.classList.add("entra");
+  if (pg.raiva) c.classList.add("raiva");
+  $("#folha").classList.toggle("rasgada", !!pg.raiva);
   E.pagina = n;
   $("#folio").textContent = `${n} / ${TOTAL}`;
   $("#btPular").hidden = n === TOTAL;
   manchas(n);
+  // a chuva continua fraquinha depois da página da chuva, e para no fim
+  const iChuva = PAGS.findIndex((p) => p.tipo === "chuva") + 1;
+  if (n > iChuva && n < TOTAL) Chuva.ligar(.3);
+  else if (n < iChuva) Chuva.desligar();
+  if (n < TOTAL) document.body.classList.remove("cor");
   try {
-    await PAGINAS[n](c, id);
+    if (pg.cabeca) {
+      H("h2", { class: "cabeca", texto: pg.cabeca }, c);
+      H("p", { class: "data", texto: new Date(FORMATURA + "T12:00").toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" }) }, c);
+    }
+    if (pg.tipo) await ESPECIAIS[pg.tipo](pg, c, id);
+    else await escreverItens(pg.itens, c, id);
     if (n < TOTAL) {
       await esperarVirar(id);
       irPara(n + 1);
@@ -170,231 +499,10 @@ async function irPara(n, comTransicao = true) {
 
 // toque na folha: apressa a escrita, ou vira a página quando ela terminou
 function aoTocarFolha(ev) {
-  if (ev.target.closest("button, .recorte, a")) return;
+  if (ev.target.closest("button, .recorte, a, #painel")) return;
   if (E.esperandoVirar) E.esperandoVirar();
   else E.apressar = true;
 }
-
-// ── desenhos (SVG a lápis) ───────────────────────────────────
-const SVG_DORMINDO = `<svg viewBox="0 0 200 122" aria-hidden="true">
-  <path class="t" data-dur=".6" d="M18 70 L182 66"/>
-  <path class="t" data-dur=".3" d="M34 70 L31 114 M166 67 L169 112"/>
-  <path class="t" data-dur=".5" d="M82 54 a13 12 0 1 0 26 0 a13 12 0 1 0 -26 0"/>
-  <path class="t" data-dur=".5" d="M107 60 C128 58 140 72 142 98 L162 100 L160 117"/>
-  <path class="t" data-dur=".4" d="M100 66 C114 67 124 65 131 62 M86 66 C72 67 63 66 56 63"/>
-  <path class="t" data-dur=".5" d="M136 102 L176 102 L178 76 M140 102 L139 117 M174 102 L175 117"/>
-  <path class="t" data-dur=".3" d="M58 63 L80 61"/>
-  <path class="t" data-dur=".6" d="M112 34 L121 34 L112 43 L121 43 M126 20 L133 20 L126 27 L133 27 M137 9 L142 9 L137 14 L142 14"/>
-</svg>`;
-
-const SVG_MASCARA = `<svg viewBox="0 0 300 175" class="mascara" aria-hidden="true">
-  <path class="t" data-dur="1.6" d="M22 62 C40 22 112 18 150 50 C188 18 260 22 278 62 C286 98 252 128 206 123 C180 120 166 102 150 102 C134 102 120 120 94 123 C48 128 14 98 22 62 Z"/>
-  <path class="t" data-dur=".8" d="M68 72 C80 55 112 55 124 74 C111 89 82 89 68 72 Z"/>
-  <path class="t" data-dur=".8" d="M176 74 C188 55 220 55 232 72 C218 89 189 89 176 74 Z"/>
-  <path class="t" data-dur=".9" d="M150 50 C142 26 122 14 104 22 C96 26 100 38 110 34 M150 50 C158 26 178 14 196 22 C204 26 200 38 190 34"/>
-  <path class="t" data-dur=".7" d="M40 46 C28 34 36 22 48 28 M260 46 C272 34 264 22 252 28"/>
-  <path class="t" data-dur=".6" d="M50 102 C64 110 80 110 92 104 M208 104 C220 110 236 110 250 102"/>
-  <path class="t" data-dur="1" d="M22 64 C6 74 2 100 14 130 C18 140 10 150 4 156 M278 64 C294 74 298 100 286 130 C282 140 290 150 296 156"/>
-  <circle class="enfeite" cx="150" cy="62" r="4"/><circle class="enfeite" cx="134" cy="56" r="2.5"/><circle class="enfeite" cx="166" cy="56" r="2.5"/>
-  <circle class="enfeite" cx="96" cy="44" r="2"/><circle class="enfeite" cx="204" cy="44" r="2"/>
-  <circle class="enfeite" cx="60" cy="92" r="2"/><circle class="enfeite" cx="240" cy="92" r="2"/>
-</svg>`;
-
-function svgCarimbo() {
-  const c = TEXTOS.carimbo;
-  return `<svg viewBox="0 0 150 150" class="carimbo" aria-label="Carimbo 3INFO2 ${c.meio}">
-    <defs><path id="aroTxt" d="M75 75 m-55 0 a55 55 0 1 1 110 0 a55 55 0 1 1 -110 0"/></defs>
-    <g style="filter:url(#aspero)">
-      <circle class="aro" cx="75" cy="75" r="70" stroke-width="3"/>
-      <circle class="aro" cx="75" cy="75" r="44" stroke-width="1.2"/>
-      <text font-size="12.5" letter-spacing="2.2"><textPath href="#aroTxt">${c.volta}</textPath></text>
-      <text x="75" y="72" text-anchor="middle" font-size="17">3INFO2</text>
-      <text x="75" y="92" text-anchor="middle" font-size="15">${c.meio}</text>
-    </g>
-  </svg>`;
-}
-
-// ── as páginas ───────────────────────────────────────────────
-const PAGINAS = {
-  // 1: o começo
-  async 1(c, id) {
-    H("h2", { class: "cabeca", texto: "Carta aberta" }, c);
-    H("p", { class: "data", texto: new Date(FORMATURA + "T12:00").toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" }) }, c);
-    const t = TEXTOS.comeco;
-    await escreverLista(t.slice(0, 3), c, id);
-    const d = desenho(SVG_DORMINDO, c, id);
-    rolarAte(d.el);
-    await pausa(d.dur, id);
-    await escreverLista(t.slice(3), c, id);
-  },
-
-  // 2: o que eu não quero esquecer (alguns trechos desbotam)
-  async 2(c, id) {
-    await escreverLista(TEXTOS.esquecer, c, id);
-    await pausa(600, id);
-    const trechos = [...c.querySelectorAll(".apaga")];
-    for (const s of trechos) { s.classList.add("sumiu"); await pausa(900, id); }
-  },
-
-  // 3: agora
-  async 3(c, id) {
-    await escreverLista(TEXTOS.agora, c, id);
-  },
-
-  // 4: os dias, risquinho por risquinho, até a formatura
-  async 4(c, id) {
-    const t = TEXTOS.dias;
-    const p = H("p", { class: "txt" }, c);
-    await escrever(p, t.antes, id);
-    const cont = H("p", { class: "contador", texto: "dia 1" }, c);
-    const quando = H("p", { class: "contador-data" }, c);
-    const cv = H("canvas", { id: "riscos", "aria-hidden": "true" }, c);
-    const fim = H("p", { class: "fim-dias" }, c);
-    const depois = H("p", { class: "txt" }, c);
-
-    const ini = new Date(INICIO_AULAS + "T12:00");
-    const total = Math.round((new Date(FORMATURA + "T12:00") - ini) / 864e5) + 1;
-    const grupos = Math.ceil(total / 5);
-    const larg = cv.parentElement.clientWidth - parseFloat(getComputedStyle(cv.parentElement).paddingLeft) * 2;
-    const colunas = larg < 420 ? 14 : 18;
-    const linhas = Math.ceil(grupos / colunas);
-    const cw = larg / colunas, ch = Math.min(cw * 1.25, 34);
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    cv.width = larg * dpr; cv.height = linhas * ch * dpr;
-    cv.style.height = linhas * ch + "px";
-    const g = cv.getContext("2d");
-    g.scale(dpr, dpr);
-    g.lineCap = "round";
-    const r = semente(7);
-    const fmt = (i) => new Date(ini.getTime() + i * 864e5).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" });
-
-    function risco(i, cor, largura) {
-      const gi = Math.floor(i / 5), k = i % 5;
-      const x0 = (gi % colunas) * cw + cw * .18, y0 = Math.floor(gi / colunas) * ch + ch * .2;
-      const w = cw * .64, h = ch * .62;
-      g.strokeStyle = cor; g.lineWidth = largura;
-      g.beginPath();
-      if (k < 4) {
-        const x = x0 + k * (w / 3.4) + (r() - .5) * 1.5;
-        g.moveTo(x, y0 + (r() - .5) * 2); g.lineTo(x + (r() - .5) * 2, y0 + h);
-      } else {
-        g.moveTo(x0 - 2, y0 + h * .8); g.lineTo(x0 + w + 2, y0 + h * .15);
-      }
-      g.stroke();
-    }
-
-    // acelera: começa devagar e termina voando
-    let feitos = 0;
-    while (feitos < total - 1) {
-      vivo(id);
-      if (E.apressar || RAPIDO) {
-        while (feitos < total - 1) risco(feitos++, "rgba(42,31,20,.8)", 1.6);
-      } else {
-        const lote = feitos < 12 ? 1 : feitos < 60 ? 2 : feitos < 200 ? 5 : 14;
-        for (let j = 0; j < lote && feitos < total - 1; j++) risco(feitos++, "rgba(42,31,20,.8)", 1.6);
-        if (feitos < 40) Som.caneta();
-        await new Promise((ok) => setTimeout(ok, feitos < 12 ? 320 - feitos * 18 : 30));
-      }
-      cont.textContent = "dia " + feitos.toLocaleString("pt-BR");
-      quando.textContent = fmt(feitos - 1);
-      rolarAte(cv);
-    }
-    E.apressar = false;
-    await pausa(900, id);
-    // o último risquinho é dourado
-    risco(total - 1, "#b8861f", 3);
-    cont.textContent = "dia " + total.toLocaleString("pt-BR");
-    quando.textContent = fmt(total - 1);
-    Som.sinos();
-    fim.textContent = t.fim;
-    fim.classList.add("ve");
-    rolarAte(fim);
-    await pausa(1600, id);
-    await escrever(depois, t.depois, id);
-    rolarAte(depois);
-  },
-
-  // 5: a máscara se desenha e depois cai da página
-  async 5(c, id) {
-    const t = TEXTOS.mascara;
-    const d = desenho(SVG_MASCARA, c, id, "rabisco");
-    await pausa(d.dur, id);
-    d.el.classList.add("cheia");
-    await pausa(500, id);
-    await escreverLista(t.slice(0, 2), c, id);
-    await pausa(800, id);
-    Som.queda();
-    d.el.classList.add("cai");
-    // depois que a máscara sai da página, o espaço dela fecha devagar
-    const caixa = d.el.parentElement;
-    caixa.style.height = caixa.offsetHeight + "px";
-    caixa.style.transition = "height 1.4s ease .9s";
-    requestAnimationFrame(() => { caixa.style.height = "0px"; });
-    await pausa(1800, id);
-    Som.musica({ glock: true });
-    await escreverLista(t.slice(2), c, id);
-  },
-
-  // 6: caderninho de recortes da turma
-  async 6(c, id) {
-    const t = TEXTOS.recortes;
-    const p = H("p", { class: "txt" }, c);
-    await escrever(p, t.antes, id);
-    await pausa(500, id);
-    const album = H("div", { class: "album" }, c);
-    const r = semente(31);
-    for (const item of t.lista) {
-      vivo(id);
-      const rot = (r() * 14 - 7).toFixed(1);
-      const fr = (r() * 12 - 6).toFixed(1);
-      const el = H("figure", { class: "recorte" + (item.grande ? " grande" : item.medio ? " medio" : ""), style: `--r:${rot}deg` }, album);
-      el.style.margin = "0";
-      H("span", { class: "fita", style: `--fr:${fr}deg` }, el);
-      H("img", { src: `img/recortes/${item.img}.png`, alt: "", loading: "eager", decoding: "async" }, el);
-      el.addEventListener("click", () => {
-        el.classList.remove("balanca"); void el.offsetWidth; el.classList.add("balanca"); Som.cola();
-      });
-      if (!E.apressar && !RAPIDO) Som.cola();
-      rolarAte(el);
-      await pausa(650, id);
-    }
-  },
-
-  // 7: fim, assinatura e carimbo
-  async 7(c, id) {
-    $("#btPular").hidden = true;
-    Som.musica({ glock: true, pad: true });
-    await escreverLista(TEXTOS.fim, c, id);
-    const ass = H("span", { class: "assinatura", texto: TEXTOS.assinatura }, c);
-    rolarAte(ass);
-    await pausa(300, id);
-    ass.classList.add("escreve");
-    if (RAPIDO) ass.style.clipPath = "none";
-    for (let i = 0; i < 8 && !RAPIDO; i++) { Som.caneta(); await pausa(250, id); }
-    await pausa(700, id);
-    const box = H("div", { html: svgCarimbo() }, c);
-    const carimbo = box.firstElementChild;
-    rolarAte(carimbo);
-    await pausa(200, id);
-    carimbo.classList.add("bate");
-    Som.carimbo();
-    await pausa(900, id);
-    const acoes = H("div", { class: "acoes" }, c);
-    const b1 = H("button", { class: "botao", type: "button", texto: TEXTOS.botoes.denovo }, acoes);
-    const b2 = H("button", { class: "botao principal", type: "button", texto: TEXTOS.botoes.copiar }, acoes);
-    b1.addEventListener("click", () => irPara(1));
-    b2.addEventListener("click", async () => {
-      const link = location.origin + location.pathname;
-      try {
-        if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: document.title, url: link });
-        else { await navigator.clipboard.writeText(link); b2.textContent = TEXTOS.botoes.copiado; }
-      } catch (e) { /* a pessoa cancelou */ }
-    });
-    H("p", { class: "credito", texto: TEXTOS.credito }, c);
-    acoes.classList.add("ve");
-    rolarAte(acoes);
-  },
-};
 
 // ── envelope (cena 0) ────────────────────────────────────────
 function montarEnvelope() {
@@ -411,15 +519,16 @@ function montarEnvelope() {
     Som.musica({ vol: .8 });
     Som.lacre();
     env.classList.add("aberto");
-    await new Promise((r) => setTimeout(r, 750));
+    await espera(750);
     Som.papel();
     env.classList.add("subiu");
-    await new Promise((r) => setTimeout(r, 900));
+    await espera(900);
     abrirFolha(1);
   });
 }
 
-function abrirFolha(n) {
+function abrirFolha(n, direto = false) {
+  if (direto) $("#cenaEnvelope").hidden = true;
   $("#cenaEnvelope").classList.add("some");
   setTimeout(() => { $("#cenaEnvelope").hidden = true; }, 900);
   $("#folha").hidden = false;
@@ -435,9 +544,9 @@ function montarControles() {
     Som.iniciar();
     bm.classList.toggle("mudo", Som.alternarMudo());
   });
-  // teclado: espaço ou seta para a direita também avançam
+  // teclado: espaço, Enter ou seta para a direita também avançam
   addEventListener("keydown", (ev) => {
-    if ($("#folha").hidden) return;
+    if ($("#folha").hidden || !$("#painel").hidden) return;
     if (ev.key === " " || ev.key === "ArrowRight" || ev.key === "Enter") {
       if (ev.target.closest && ev.target.closest("button")) return;
       ev.preventDefault();
@@ -449,4 +558,4 @@ function montarControles() {
 montarEnvelope();
 montarControles();
 const inicial = parseInt(Q.get("pagina"), 10);
-if (inicial >= 1 && inicial <= TOTAL) abrirFolha(inicial);
+if (inicial >= 1 && inicial <= TOTAL) abrirFolha(inicial, true);

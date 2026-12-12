@@ -211,7 +211,7 @@ button:focus-visible { outline: 2px dashed var(--dourado); outline-offset: 4px; 
 }
 
 /* rabiscos a lápis: o traço se desenha sozinho */
-.rabisco { display: block; margin: 4px auto 14px; width: min(70%, 260px); height: auto; overflow: visible; }
+.rabisco { display: block; margin: 6px auto 18px; width: min(88%, 340px); height: auto; overflow: visible; }
 .rabisco .t {
   fill: none; stroke: #3a2c1c; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 1; stroke-dashoffset: 1;
@@ -241,7 +241,7 @@ button:focus-visible { outline: 2px dashed var(--dourado); outline-offset: 4px; 
 .fim-dias.ve { opacity: 1; }
 
 /* ── página da máscara ──────────────────────────────────────── */
-.mascara { display: block; width: min(86%, 380px); margin: 10px auto 22px; overflow: visible; }
+.rabisco.mascara { width: min(96%, 420px); margin: 0 auto 18px; }
 .mascara .t { stroke-width: 2.4; }
 .mascara .enfeite { fill: #3a2c1c; opacity: 0; transition: opacity 1s; }
 .mascara.cheia .enfeite { opacity: .85; }
@@ -358,3 +358,128 @@ button:focus-visible { outline: 2px dashed var(--dourado); outline-offset: 4px; 
 @media (prefers-reduced-motion: reduce) {
   .selo, .dica-virar { animation: none; }
 }
+
+/* ═════ versão 3: lápis, efeitos, chuva, cor do fim, mural ═════ */
+
+/* traço duplo de lápis: o segundo é mais fraco e levemente torto */
+.rabisco .t.lapis { stroke-width: 1.2; opacity: .35; }
+.rabisco .h { fill: none; stroke: #3a2c1c; stroke-width: .9; opacity: 0; transition: opacity 1.2s; }
+.rabisco .f { opacity: 0; transition: opacity 1.2s; }
+.rabisco.cheia .h { opacity: .45; }
+.rabisco.cheia .f { opacity: 1; }
+.rabisco.cheia .f[opacity] { opacity: .35; }
+.rabisco.pronto .t { animation: none; stroke-dashoffset: 0; }
+.caixa-desenho { overflow: visible; }
+
+/* sala vista de cima: as carteiras somem */
+.d-sala .cadeira { transition: opacity 1.6s ease, filter 1.6s; }
+.d-sala .cadeira.sumiu { opacity: .06; filter: blur(1px); }
+
+/* estímulos: rabiscos rápidos, depois uma linha calma */
+.d-estimulos .t.caos { stroke-width: 1.6; transition: opacity 1.8s ease; }
+.d-estimulos .calma { fill: none; stroke: #3a2c1c; stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.d-estimulos.calmo .t.caos { opacity: 0; }
+.d-estimulos.calmo .calma { animation: traco 2s ease-in-out .9s forwards; }
+
+/* raiva: letra mais forte e torta, papel tremendo e rasgado no canto */
+#conteudo.raiva .txt { text-shadow: .5px .4px 0 currentColor; letter-spacing: .2px; }
+#conteudo.raiva .txt:nth-of-type(odd) { transform: rotate(.7deg); }
+#conteudo.raiva .txt:nth-of-type(even) { transform: rotate(-.9deg); }
+#folha.treme { animation: treme .5s linear; }
+@keyframes treme {
+  20% { transform: translate(calc(-50% - 4px), calc(-50% + 1px)) rotate(-.4deg); }
+  40% { transform: translate(calc(-50% + 4px), calc(-50% - 1px)) rotate(.4deg); }
+  60% { transform: translate(calc(-50% - 3px), -50%); }
+  80% { transform: translate(calc(-50% + 2px), -50%); }
+}
+#rasgo {
+  position: absolute; top: 0; right: 0; width: 120px; height: 90px; z-index: 4; pointer-events: none;
+  background: var(--mesa);
+  clip-path: polygon(30% 0, 100% 0, 100% 100%, 88% 70%, 80% 76%, 74% 52%, 62% 46%, 58% 30%, 44% 22%, 40% 8%);
+  opacity: 0; transition: opacity .3s;
+}
+#folha.rasgada #rasgo { opacity: 1; }
+
+/* chuva: canvas por cima e papel um pouco mais frio */
+#chuva { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
+#folha::after { transition: box-shadow 3s; }
+#folha.chovendo::after { box-shadow: inset 0 0 120px rgba(40, 52, 80, .42); }
+.borra { transition: filter 3s ease 1s, text-shadow 3s ease 1s; }
+.borra.molhou { filter: blur(.7px); text-shadow: 0 3px 2px rgba(42, 31, 20, .35), 0 7px 4px rgba(42, 31, 20, .15); }
+
+/* fim: a chuva passa, o céu abre e tudo ganha cor */
+#mesaCor {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 4s ease;
+  background: radial-gradient(ellipse 80% 60% at 50% 30%, #3f6fa8 0%, #1d3a66 45%, #0d1c36 100%);
+}
+body.cor #mesaCor { opacity: 1; }
+#folha { transition: color 3s; }
+#folha > .dobra, #manchas { transition: opacity 3s; }
+#folhaCor { position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity 4s ease; background: linear-gradient(#dfeaf5 0%, #f3ead4 32%, #ecdcb8 100%); }
+body.cor #folhaCor { opacity: 1; }
+body.cor #folha { color: #1d2f52; }
+body.cor #manchas { opacity: .35; }
+body.cor .nota { color: #b0472f; }
+.arco-iris { width: min(80%, 320px); margin: -10px auto 6px; opacity: 0; transition: opacity 2s; }
+.arco-iris svg { display: block; width: 100%; height: auto; }
+.arco-iris path { fill: none; stroke-width: 7; stroke-linecap: round; opacity: .75; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.arco-iris.abre { opacity: 1; }
+.arco-iris.abre path { animation: traco 2.4s ease-out forwards; }
+.arco-iris path:nth-child(2) { animation-delay: .25s !important; }
+.arco-iris path:nth-child(3) { animation-delay: .5s !important; }
+.arco-iris path:nth-child(4) { animation-delay: .75s !important; }
+.convite { margin-top: 26px; text-align: center; }
+.acoes.pequenas .botao { font-size: 17px; min-height: 44px; }
+body.cor .botao { border-color: #1d2f52; }
+body.cor .botao.principal { background: #1d2f52; color: #f3ead4; }
+
+/* ── painel do mural ── */
+#painel {
+  position: fixed; inset: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(8, 16, 32, .72);
+  padding: 12px;
+}
+#painel[hidden] { display: none; }
+.painel-caixa {
+  position: relative;
+  width: min(100%, 560px); max-height: 94dvh; overflow-y: auto;
+  padding: 54px 22px 26px;
+  background: linear-gradient(#e6eef6, #f3ead4 40%);
+  color: #1d2f52;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .6);
+  border-radius: 3px;
+}
+.painel-fechar { position: absolute; top: 10px; right: 10px; min-height: 44px; padding: 0 16px; border: 0; background: rgba(29, 47, 82, .12); border-radius: 22px; font-size: 18px; cursor: pointer; }
+.painel-titulo { margin: 0 0 14px; font-family: var(--titulo); font-weight: normal; font-size: 26px; text-align: center; }
+.painel-sub { font-family: var(--titulo); font-weight: normal; font-size: 20px; margin: 22px 0 10px; text-align: center; }
+.painel-aviso { font-size: 19px; line-height: 1.5; text-align: center; margin: 10px 0; }
+.form-mural { display: flex; flex-direction: column; gap: 6px; font-size: 19px; }
+.form-mural label, .form-mural .rotulo { margin-top: 10px; }
+.form-mural select, .form-mural input, .form-mural textarea {
+  font: inherit; font-size: 19px; color: #1d2f52;
+  padding: 10px 12px; border: 2px solid rgba(29, 47, 82, .35); border-radius: 6px; background: rgba(255, 255, 255, .55);
+}
+.form-mural select:focus, .form-mural input:focus, .form-mural textarea:focus { outline: 2px solid #b8861f; outline-offset: 1px; }
+.contagem { align-self: flex-end; font-size: 15px; opacity: .7; }
+.assinar { width: 100%; height: 150px; background: rgba(255, 255, 255, .7); border: 2px dashed rgba(29, 47, 82, .4); border-radius: 6px; touch-action: none; cursor: crosshair; }
+.form-botoes { display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; margin-top: 12px; }
+.ceu {
+  position: relative; height: 300px; margin: 8px -8px 0; border-radius: 4px; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 110%, #3f6fa8, #152b4f 70%);
+}
+.pontinho {
+  position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  background: radial-gradient(circle, #ffe9a8 0 18%, rgba(232, 190, 90, .55) 30%, transparent 62%);
+  animation: brilha 3.2s ease-in-out infinite; animation-delay: var(--d, 0s);
+}
+.pontinho.aceso { background: radial-gradient(circle, #fff 0 22%, #f0c75a 34%, transparent 66%); transform: scale(1.5); }
+@keyframes brilha { 50% { opacity: .55; transform: scale(.85); } }
+.cartao-frase { margin-top: 14px; padding: 16px; background: rgba(255, 255, 255, .6); border-radius: 4px; text-align: center; }
+.cartao-texto { font-size: 22px; line-height: 1.45; margin: 0 0 8px; }
+.cartao-nome { font-family: var(--nota); font-weight: 700; font-size: 24px; margin: 0; }
+.assinatura-vista { width: 100%; height: 110px; }
+.grade-assinaturas { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.grade-assinaturas canvas { width: 100%; height: 70px; background: rgba(255, 255, 255, .5); border-radius: 4px; }
+
+#cenaEnvelope[hidden] { display: none; }

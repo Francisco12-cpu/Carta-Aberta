@@ -22,6 +22,7 @@
   </svg>
 
   <main id="mesa">
+    <div id="mesaCor" aria-hidden="true"></div>
     <!-- cena 0: envelope -->
     <section id="cenaEnvelope" aria-label="Envelope">
       <h1 id="tituloEnvelope"></h1>
@@ -53,9 +54,12 @@
 
     <!-- a folha da carta -->
     <article id="folha" hidden>
+      <div id="folhaCor" aria-hidden="true"></div>
       <div class="dobra d1"></div><div class="dobra d2"></div>
       <div id="manchas"></div>
       <div id="conteudo"></div>
+      <canvas id="chuva" aria-hidden="true"></canvas>
+      <div id="rasgo" aria-hidden="true"></div>
       <p id="dicaVirar" class="dica-virar" hidden></p>
       <span id="folio" class="folio"></span>
     </article>
@@ -68,8 +72,13 @@
     </div>
   </main>
 
+  <div id="painel" hidden></div>
+
+  <script src="config.js"></script>
   <script src="textos.js"></script>
+  <script src="desenhos.js"></script>
   <script src="som.js"></script>
+  <script src="mural.js"></script>
   <script src="carta.js"></script>
 </body>
 </html>

@@ -299,8 +299,29 @@ const Som = (() => {
     costura() { if (ok()) for (let i = 0; i < 5; i++) ruidoFx(T() + i * .12, .03, "highpass", 3200, 3000, .25); },
   };
 
+  // chuva: ruído filtrado em laço + pingos soltos. forca de 0 a 1
+  let chuvaNos = null, pingos = null;
+  function chuva(forca) {
+    if (!c || virt !== null) return;
+    if (!chuvaNos) {
+      const s = c.createBufferSource(); s.buffer = ruido; s.loop = true;
+      const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 1400; bp.Q.value = .5;
+      const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 5200;
+      const g = c.createGain(); g.gain.value = 0;
+      s.connect(bp); bp.connect(lp); lp.connect(g); g.connect(mestre);
+      s.start();
+      chuvaNos = { g };
+    }
+    rampa(chuvaNos.g.gain, forca * .32, 2.5);
+    clearInterval(pingos);
+    if (forca > 0) pingos = setInterval(() => {
+      if (!ok() || Math.random() > forca) return;
+      ruidoFx(T(), .02 + Math.random() * .03, "bandpass", 2400 + Math.random() * 2600, 2000, .05 * forca, 6);
+    }, 70);
+  }
+
   return {
-    iniciar, musica, ...fx, iniciarOffline, avancar, renderizar,
+    iniciar, musica, chuva, ...fx, iniciarOffline, avancar, renderizar,
     pronto: () => !!c,
     mudo: () => mudo,
     alternarMudo() {
