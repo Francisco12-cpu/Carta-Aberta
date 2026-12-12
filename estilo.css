@@ -66,7 +66,8 @@ button:focus-visible { outline: 2px dashed var(--dourado); outline-offset: 4px; 
   line-height: 1.05;
   color: var(--papel-claro);
   text-align: center;
-  max-width: 14ch;
+  max-width: 17ch;
+  text-wrap: balance;
   transform: rotate(-2deg);
 }
 #envelope {
@@ -165,9 +166,9 @@ button:focus-visible { outline: 2px dashed var(--dourado); outline-offset: 4px; 
   scrollbar-width: none;
 }
 #conteudo::-webkit-scrollbar { display: none; }
-#conteudo.sai { animation: sai .55s ease-in forwards; }
+#conteudo.sai { animation: sai .55s ease-in forwards; transform-origin: left center; }
 #conteudo.entra { animation: entra .6s ease-out; }
-@keyframes sai { to { opacity: 0; transform: translateX(-28px) rotate(-1.2deg); } }
+@keyframes sai { to { opacity: 0; transform: perspective(900px) rotateY(-24deg) translateX(-40px); } }
 @keyframes entra { from { opacity: 0; transform: translateX(22px) rotate(.8deg); } }
 
 .cabeca {
@@ -211,7 +212,7 @@ button:focus-visible { outline: 2px dashed var(--dourado); outline-offset: 4px; 
 }
 
 /* rabiscos a lápis: o traço se desenha sozinho */
-.rabisco { display: block; margin: 6px auto 18px; width: min(88%, 340px); height: auto; overflow: visible; }
+.rabisco { display: block; margin: 6px auto 18px; width: min(94%, 390px); height: auto; overflow: visible; }
 .rabisco .t {
   fill: none; stroke: #3a2c1c; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 1; stroke-dashoffset: 1;
@@ -483,3 +484,47 @@ body.cor .botao.principal { background: #1d2f52; color: #f3ead4; }
 .grade-assinaturas canvas { width: 100%; height: 70px; background: rgba(255, 255, 255, .5); border-radius: 4px; }
 
 #cenaEnvelope[hidden] { display: none; }
+
+/* ── retoques visuais ── */
+.selo-papel { fill: #efe3c4; stroke: #8f7650; stroke-dasharray: 3 2; }
+.selo-dentro { fill: none; stroke: #b8861f; stroke-width: 1.2; }
+.selo-txt { font-family: var(--titulo); font-size: 13px; fill: #6d1a14; }
+.selo-txt.pequeno { font-size: 10px; fill: #8f7650; }
+.carimbo-correio { fill: none; stroke: rgba(60, 40, 20, .35); stroke-width: 1.4; }
+#envelope:hover .selo, #envelope:focus-visible .selo { filter: brightness(1.12); }
+
+/* poeira dourada subindo no fim */
+#poeira { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity 3s 1.5s; }
+body.cor #poeira { opacity: 1; }
+#poeira i {
+  position: absolute; bottom: -10px; width: 5px; height: 5px; border-radius: 50%;
+  background: radial-gradient(circle, #fff3c4, rgba(212, 167, 60, .6) 45%, transparent 70%);
+  animation: sobe var(--t, 12s) linear infinite; animation-delay: var(--a, 0s);
+}
+@keyframes sobe {
+  0% { transform: translate(0, 0); opacity: 0; }
+  10% { opacity: .9; }
+  50% { transform: translate(18px, -50vh); }
+  100% { transform: translate(-10px, -105vh); opacity: 0; }
+}
+
+/* céu do mural com estrelinhas de fundo e nome embaixo do pontinho */
+.ceu {
+  background:
+    radial-gradient(1px 1px at 12% 20%, #fff8, transparent), radial-gradient(1px 1px at 30% 70%, #fff6, transparent),
+    radial-gradient(1.5px 1.5px at 52% 14%, #fff9, transparent), radial-gradient(1px 1px at 70% 46%, #fff5, transparent),
+    radial-gradient(1px 1px at 88% 24%, #fff7, transparent), radial-gradient(1.5px 1.5px at 20% 88%, #fff6, transparent),
+    radial-gradient(1px 1px at 62% 84%, #fff5, transparent), radial-gradient(1px 1px at 92% 78%, #fff6, transparent),
+    radial-gradient(1px 1px at 40% 40%, #fff4, transparent), radial-gradient(1px 1px at 8% 52%, #fff5, transparent),
+    radial-gradient(ellipse at 50% 110%, #3f6fa8, #152b4f 70%);
+}
+.pontinho-nome {
+  position: absolute; transform: translate(-50%, 14px); pointer-events: none;
+  font-size: 13px; color: rgba(255, 240, 200, .75); white-space: nowrap;
+}
+.painel-caixa::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='matrix' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.05 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+}
+.painel-titulo { font-family: var(--nota); font-weight: 700; font-size: 32px; }
+@media (prefers-reduced-motion: reduce) { #poeira { display: none; } }

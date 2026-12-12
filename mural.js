@@ -156,6 +156,7 @@ const Mural = (() => {
       let hsh = 0; for (const ch of item.nome + i) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
       const x = 6 + (hsh % 880) / 10, y = 8 + ((hsh >>> 10) % 820) / 10;
       const b = H("button", { class: "pontinho", type: "button", style: `left:${x}%;top:${y}%;--d:${(i % 7) * .4}s`, "aria-label": "Frase de " + item.nome }, ceu);
+      H("span", { class: "pontinho-nome", style: `left:${x}%;top:${y}%`, texto: item.nome.split(" ")[0] }, ceu);
       b.addEventListener("click", () => {
         ceu.querySelectorAll(".pontinho.aceso").forEach((p) => p.classList.remove("aceso"));
         b.classList.add("aceso");

@@ -381,6 +381,8 @@ const ESPECIAIS = {
     $("#btPular").hidden = true;
     Chuva.desligar();
     document.body.classList.add("cor");
+    const po = $("#poeira");
+    if (!po.childElementCount) for (let i = 0; i < 16; i++) H("i", { style: `left:${(i * 6.3 + Math.random() * 4).toFixed(1)}%;--t:${(9 + Math.random() * 8).toFixed(1)}s;--a:${(-Math.random() * 12).toFixed(1)}s` }, po);
     Som.musica({ glock: true, pad: true });
     const arco = H("div", { class: "arco-iris", html: `<svg viewBox="0 0 300 90" aria-hidden="true">
       <path d="M20 88 A130 76 0 0 1 280 88" stroke="#e8a3a3" pathLength="1"/><path d="M34 88 A116 64 0 0 1 266 88" stroke="#ecd08e" pathLength="1"/>
@@ -559,3 +561,6 @@ montarEnvelope();
 montarControles();
 const inicial = parseInt(Q.get("pagina"), 10);
 if (inicial >= 1 && inicial <= TOTAL) abrirFolha(inicial, true);
+// teste: ?abrir=frase ou ?abrir=mural abre o painel do mural direto
+if (Q.get("abrir") === "frase") Mural.abrirFormulario();
+if (Q.get("abrir") === "mural") Mural.abrirMural();
