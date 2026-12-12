@@ -7,8 +7,8 @@
 // quem protege os dados são as regras do banco (só aparece o que você aprovar).
 // ─────────────────────────────────────────────────────────────
 const MURAL = {
-  url: "",     // ex.: "https://abcdefgh.supabase.co"
-  chave: "",   // a chave "anon public" (começa com eyJ...)
+  url: "https://nujctnqzkhntwlxhgscd.supabase.co",
+  chave: "sb_publishable_yW3XV9We45gZpFDDkC1TQA_ZmSxw-Qq",  // chave publishable (pode ser pública)
   abre: "2026-12-12T00:00:00-03:00",   // quando o mural começa a aceitar frases
   fecha: "2027-01-31T23:59:00-03:00",  // quando para de aceitar (o mural continua visível)
 };
