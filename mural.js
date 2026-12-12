@@ -3,8 +3,7 @@
 // Mural da turma: cada pessoa deixa uma frase e assina com o dedo.
 // Cada frase vira um pontinho de luz no céu. Tocar no pontinho mostra
 // a frase e a assinatura se desenhando de novo.
-// Guarda no Supabase (config.js). Tudo entra "pendente" e só aparece
-// depois que o Francisco aprovar no painel do Supabase.
+// Guarda no Supabase (config.js). Aparece na hora, sem aprovação.
 // ─────────────────────────────────────────────────────────────
 const Mural = (() => {
   const ligado = () => !!(MURAL.url && MURAL.chave);
@@ -87,7 +86,7 @@ const Mural = (() => {
     const caixa = painel("Deixe sua frase");
     if (!ligado()) return aviso(caixa, "O mural abre em breve. Volte aqui mais tarde para deixar sua frase e sua assinatura.");
     if (!aberto()) return aviso(caixa, "O mural não está aceitando frases agora. Mas você ainda pode ver o que a turma deixou.");
-    if (localStorage.getItem("muralEnviado")) aviso(caixa, "Você já mandou uma frase deste aparelho. Se mandar outra, as duas vão para aprovação.");
+    if (localStorage.getItem("muralEnviado")) aviso(caixa, "Você já mandou uma frase deste aparelho. Se mandar outra, as duas aparecem.");
 
     const form = H("form", { class: "form-mural" }, caixa);
     H("label", { for: "mNome", texto: "Quem é você?" }, form);
@@ -126,7 +125,7 @@ const Mural = (() => {
         if (!r.ok) throw new Error(r.status);
         localStorage.setItem("muralEnviado", "1");
         form.innerHTML = "";
-        aviso(form, "Enviado. Sua frase vai aparecer no mural assim que o Francisco aprovar. Obrigado.");
+        aviso(form, "Enviado. Sua frase já está no mural. Obrigado.");
         Som.sinos();
       } catch (e) {
         bEnviar.disabled = false;
