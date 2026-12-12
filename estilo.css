@@ -3,6 +3,10 @@
    Papel inspirado em "Os Últimos Relatos" (Core_Grimorio).
    Cores: mesa escura, papel, tinta, vermelho das notas, dourado só no fim.
    ───────────────────────────────────────────────────────────── */
+/* fontes locais (carregam rápido e funcionam sem o Google) */
+@font-face { font-family: "Patrick Hand"; src: url("fontes/patrick-hand.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Caveat"; src: url("fontes/caveat-latin-wght.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+
 :root {
   --mesa: #120c07;
   --papel-claro: #ead9b3;
