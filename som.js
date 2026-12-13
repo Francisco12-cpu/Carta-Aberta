@@ -320,12 +320,18 @@ const Som = (() => {
     }, 70);
   }
 
+  // som da carta para gravar junto no vídeo
+  function fluxo() {
+    if (!c || !c.createMediaStreamDestination) return null;
+    const d = c.createMediaStreamDestination(); mestre.connect(d); return d.stream;
+  }
+
   // nenhum erro de áudio pode travar a carta
   const seguro = (f) => function () { try { return f.apply(null, arguments); } catch (e) { return undefined; } };
   const fxSeguro = {};
   for (const k in fx) fxSeguro[k] = seguro(fx[k]);
   return {
-    iniciar: seguro(iniciar), musica: seguro(musica), chuva: seguro(chuva), ...fxSeguro, iniciarOffline, avancar, renderizar,
+    iniciar: seguro(iniciar), musica: seguro(musica), fluxo: seguro(fluxo), chuva: seguro(chuva), ...fxSeguro, iniciarOffline, avancar, renderizar,
     pronto: () => !!c,
     mudo: () => mudo,
     alternarMudo() {

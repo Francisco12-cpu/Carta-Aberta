@@ -194,6 +194,7 @@ const Mural = (() => {
         try { localStorage.setItem("muralEnviado", "1"); localStorage.setItem("muralNome", nome); } catch (e) {}
         form.innerHTML = "";
         aviso(form, "Enviado. Sua frase já está no mural. Obrigado.");
+        setTimeout(() => abrirMural(), 1400);   // leva direto ao céu, com a sua estrela acesa
         Som.sinos();
       } catch (e) {
         bEnviar.disabled = false;
@@ -226,19 +227,29 @@ const Mural = (() => {
         const b = H("button", { class: "botao principal foto", type: "button", texto: txt, "data-formato": fmt }, linhaFoto);
         b.addEventListener("click", () => { if (!b.dataset.pronta) fotoConstelacao(lista, caixa, b, fmt); });
       });
+      // vídeo passeando de estrela em estrela + modo apresentação (telão)
+      const linhaVideo = H("div", { class: "linha-foto" }, caixa);
+      const porEstrela = (r) => Math.round(4 + lista.length * (r ? 2.6 : 4.4) + 6);
+      const bV1 = H("button", { class: "botao principal foto", type: "button", texto: `vídeo rápido (${porEstrela(true)} s)` }, linhaVideo);
+      const bV2 = H("button", { class: "botao principal foto", type: "button", texto: `vídeo completo (${porEstrela(false)} s)` }, linhaVideo);
+      const bAp = H("button", { class: "botao", type: "button", texto: "modo apresentação" }, linhaVideo);
+      bV1.addEventListener("click", () => gravarVideo(lista, true, bV1));
+      bV2.addEventListener("click", () => gravarVideo(lista, false, bV2));
+      bAp.addEventListener("click", () => apresentar(lista));
     }
     const ceu = H("div", { class: "ceu" }, caixa);
     const cartao = H("div", { class: "cartao-frase", hidden: "" }, caixa);
     // céu maior quando tem mais gente
     ceu.style.height = Math.min(480, Math.max(300, 150 + lista.length * 13)) + "px";
     const cw = ceu.clientWidth || 440, chh = ceu.clientHeight || 300;
-    const lay = constelacao(lista, { x: cw * .08, y: chh * .07, w: cw * .84, h: chh * .8 }, cw < 400 ? 54 : 62, 1.9);
+    const lay = constelacao(lista, { x: cw * .07, y: chh * .07, w: cw * .86, h: chh * .84 }, { fonte: 13, raio: 13, folga: cw * .06 });
     let svg = `<svg class="linhas-ceu" viewBox="0 0 ${cw} ${chh}" aria-hidden="true">`;
     lay.linhas.forEach(([a1, b1], k) => {
       const p = lay.pts[a1], q = lay.pts[b1];
       svg += `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${q.x.toFixed(1)}" y2="${q.y.toFixed(1)}" pathLength="1" style="animation-delay:${(k * .12).toFixed(2)}s"/>`;
     });
     ceu.insertAdjacentHTML("afterbegin", svg + "</svg>");
+    H("span", { class: "cadente", "aria-hidden": "true" }, ceu);
     // um "plim" suave enquanto as primeiras linhas se desenham
     lay.linhas.slice(0, 8).forEach((_, k) => setTimeout(() => { try { Som.ding(k); } catch (e) {} }, 300 + k * 240));
     let meu = null; try { meu = localStorage.getItem("muralNome"); } catch (e) {}
@@ -246,9 +257,9 @@ const Mural = (() => {
     lista.forEach((item, i) => {
       const pt = lay.pts[i];
       const x = (pt.x / cw * 100).toFixed(2), y = (pt.y / chh * 100).toFixed(2);
-      const b = H("button", { class: "pontinho", type: "button", style: `left:${x}%;top:${y}%;--d:${(i % 7) * .4}s;--k:${(.85 + brilhoDe(item.nome) * .35).toFixed(2)}`, "aria-label": "Frase de " + item.nome }, ceu);
+      const b = H("button", { class: "pontinho", type: "button", style: `left:${x}%;top:${y}%;--d:${(i % 7) * .4}s;--a:${(i * .09).toFixed(2)}s;--k:${(.85 + brilhoDe(item.nome) * .35).toFixed(2)}`, "aria-label": "Frase de " + item.nome }, ceu);
       const eu = i === minha;
-      H("span", { class: "pontinho-nome" + (eu ? " meu-nome" : ""), style: `left:${x}%;top:${y}%`, texto: item.nome.split(" ")[0] + (eu ? " (você)" : "") }, ceu);
+      H("span", { class: "pontinho-nome" + (eu ? " meu-nome" : ""), style: `left:${(pt.nx / cw * 100).toFixed(2)}%;top:${(pt.ny / chh * 100).toFixed(2)}%;--a:${(i * .09).toFixed(2)}s`, texto: item.nome.split(" ")[0] + (eu ? " (você)" : "") }, ceu);
       if (eu) b.classList.add("minha");
       b.addEventListener("click", () => {
         ceu.querySelectorAll(".pontinho.aceso").forEach((p) => p.classList.remove("aceso"));
@@ -286,46 +297,86 @@ const Mural = (() => {
   }
 
   // ── foto da constelação (post do Instagram, 1080x1350) ──
-  // mesma posição de cada estrela do mural; linhas ligam as estrelas mais próximas
-  function posicao(item, i) {
-    let hsh = 0; for (const ch of item.nome + i) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
-    return [(6 + (hsh % 880) / 10) / 100, (8 + ((hsh >>> 10) % 820) / 10) / 100];
+  // ── constelação: distribuição, linhas e nomes ──
+  // número aleatório que sempre se repete para a mesma semente
+  function sorteio(txt) {
+    let h = 2166136261; for (const ch of txt) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+    return () => { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; h = Math.imul(h ^ (h >>> 13), 3266489909) >>> 0; return ((h ^= h >>> 16) >>> 0) / 4294967296; };
   }
 
-  // monta a constelação dentro de uma área: posição fixa por nome, afasta quem
-  // ficou perto demais (ry pesa mais o vertical, porque o nome fica embaixo)
-  // e liga as estrelas pela árvore mínima (Prim), como constelação de verdade
-  function constelacao(lista, A, MIN, ry) {
-    const pts = lista.map((it, i) => { const p = posicao(it, i); return { x: A.x + p[0] * A.w, y: A.y + p[1] * A.h, nome: it.nome.split(" ")[0], i }; });
-    for (let volta = 0; volta < 120; volta++) {
-      let mexeu = false;
-      for (let a = 0; a < pts.length; a++) for (let b = a + 1; b < pts.length; b++) {
-        const dx = pts[b].x - pts[a].x, dy = (pts[b].y - pts[a].y) * ry, d = Math.hypot(dx, dy) || 1;
-        if (d < MIN) {
-          const f = (MIN - d) / 2 / d; mexeu = true;
-          pts[a].x -= dx * f; pts[b].x += dx * f; pts[a].y -= dy * f / ry; pts[b].y += dy * f / ry;
-        }
+  // monta a constelação dentro da área A (em pixels):
+  // 1) cada pessoa, na ordem em que assinou, vai para o ponto mais longe das outras
+  //    entre vários sorteados (fica bem espalhado, sem buraco e sem montinho;
+  //    quem já estava não muda de lugar quando chega gente nova)
+  // 2) linhas: árvore mínima, cortando as muito compridas (vira várias constelações)
+  // 3) nome: embaixo, em cima ou do lado, onde não bate em outro nome, estrela ou linha
+  function constelacao(lista, A, o) {
+    const fonte = o.fonte, raio = o.raio;
+    const pts = [];
+    lista.forEach((it, i) => {
+      const r = sorteio(it.nome + "|" + i);
+      let melhor = null;
+      for (let k = 0; k < 40; k++) {
+        const x = A.x + r() * A.w, y = A.y + r() * A.h;
+        let d = 1e9;
+        for (const p of pts) d = Math.min(d, Math.hypot(p.x - x, (p.y - y) * 1.15));
+        // borda também conta como vizinho (não gruda na beirada)
+        d = Math.min(d, (x - A.x) * 2.2, (A.x + A.w - x) * 2.2, (y - A.y) * 2.2, (A.y + A.h - y) * 2.2);
+        if (!melhor || d > melhor[2]) melhor = [x, y, d];
       }
-      for (const p of pts) { p.x = Math.max(A.x, Math.min(A.x + A.w, p.x)); p.y = Math.max(A.y, Math.min(A.y + A.h, p.y)); }
-      if (!mexeu) break;
-    }
-    const linhas = [];
+      pts.push({ x: melhor[0], y: melhor[1], nome: it.nome.split(" ")[0], i });
+    });
+    // linhas: árvore mínima (Prim)
+    let linhas = [];
     if (pts.length > 1) {
       const dentro = [0], fora = pts.map((_, i) => i).slice(1);
       while (fora.length) {
-        let melhor = null;
-        for (const a of dentro) for (const b of fora) {
-          const d = Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y);
-          if (!melhor || d < melhor[2]) melhor = [a, b, d];
-        }
-        linhas.push([melhor[0], melhor[1]]);
-        dentro.push(melhor[1]); fora.splice(fora.indexOf(melhor[1]), 1);
+        let m = null;
+        for (const a of dentro) for (const b of fora) { const d = Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y); if (!m || d < m[2]) m = [a, b, d]; }
+        linhas.push(m); dentro.push(m[1]); fora.splice(fora.indexOf(m[1]), 1);
       }
+      // corta as linhas longas demais: a turma vira algumas constelações
+      if (pts.length > 7) {
+        const ord = linhas.map((l) => l[2]).sort((a, b) => a - b), med = ord[ord.length >> 1];
+        linhas = linhas.filter((l) => l[2] <= med * 1.55);
+      }
+      // ninguém fica sozinho: estrela sem linha liga na vizinha mais perto
+      const grau = pts.map(() => 0); linhas.forEach(([a, b]) => { grau[a]++; grau[b]++; });
+      pts.forEach((p, i) => {
+        if (grau[i]) return;
+        let m = null;
+        pts.forEach((q, j) => { if (j !== i) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (!m || d < m[1]) m = [j, d]; } });
+        if (m) { linhas.push([i, m[0], m[1]]); grau[i]++; grau[m[0]]++; }
+      });
+    }
+    linhas = linhas.map(([a, b]) => [a, b]);
+    // nomes: escolhe a posição com menos batida
+    const caixas = [];
+    const bate = (c, d) => Math.max(0, Math.min(c.x2, d.x2) - Math.max(c.x1, d.x1)) * Math.max(0, Math.min(c.y2, d.y2) - Math.max(c.y1, d.y1));
+    const cortaLinha = (c, a, b) => {
+      let n = 0;
+      for (let k = 1; k < 12; k++) { const u = k / 12, x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u; if (x > c.x1 && x < c.x2 && y > c.y1 && y < c.y2) n++; }
+      return n;
+    };
+    for (const p of pts) {
+      const w = p.nome.length * fonte * .5 + 4, h = fonte * 1.05, g = raio * .9;
+      const opcoes = [[0, g + h / 2, 0], [0, -g - h / 2, 1.5], [g + w / 2, 0, 1], [-g - w / 2, 0, 1], [g * .7 + w / 2, g * .7 + h / 2, 2], [-g * .7 - w / 2, g * .7 + h / 2, 2]];
+      let melhor = null;
+      for (const [dx, dy, pref] of opcoes) {
+        const c = { x1: p.x + dx - w / 2, x2: p.x + dx + w / 2, y1: p.y + dy - h / 2, y2: p.y + dy + h / 2 };
+        let custo = pref * fonte * 2;
+        for (const d of caixas) custo += bate(c, d) * 4;
+        for (const q of pts) if (q !== p) custo += bate(c, { x1: q.x - raio, x2: q.x + raio, y1: q.y - raio, y2: q.y + raio }) * 3;
+        for (const [a, b] of linhas) custo += cortaLinha(c, pts[a], pts[b]) * fonte * 3;
+        // fora da área visível custa muito
+        if (c.x1 < A.x - o.folga || c.x2 > A.x + A.w + o.folga) custo += 1e6;
+        if (!melhor || custo < melhor[0]) melhor = [custo, c];
+      }
+      caixas.push(melhor[1]);
+      p.nx = (melhor[1].x1 + melhor[1].x2) / 2; p.ny = (melhor[1].y1 + melhor[1].y2) / 2;
     }
     return { pts, linhas };
   }
-
-  function pts_min(n) { return n > 30 ? 95 : 135; }
 
   // brilho de cada estrela: sempre igual para o mesmo nome (0 a 1)
   function brilhoDe(nome) { let h = 7; for (const ch of nome) h = (h * 33 + ch.charCodeAt(0)) >>> 0; return (h % 100) / 100; }
@@ -445,8 +496,8 @@ const Mural = (() => {
     fundoCeu(g, W, Hh, T);
     let gr;
     // área das estrelas da turma
-    const A = story ? { x: 110, y: 640, w: W - 220, h: 900 } : { x: 90, y: 300, w: W - 180, h: Hh - 560 };
-    const { pts, linhas } = constelacao(lista, A, pts_min(lista.length), 1.6);
+    const A = story ? { x: 120, y: 650, w: W - 240, h: 880 } : { x: 110, y: 340, w: W - 220, h: Hh - 600 };
+    const { pts, linhas } = constelacao(lista, A, { fonte: 30, raio: 30, folga: 70 });
     // linhas com brilho suave
     g.lineCap = "round";
     for (const [lw, cor] of [[7, "rgba(255,220,150,.08)"], [1.6, "rgba(255,238,200,.5)"]]) {
@@ -464,8 +515,10 @@ const Mural = (() => {
       g.moveTo(p.x, p.y - L); g.quadraticCurveTo(p.x, p.y, p.x + L * .8, p.y); g.quadraticCurveTo(p.x, p.y, p.x, p.y + L);
       g.quadraticCurveTo(p.x, p.y, p.x - L * .8, p.y); g.quadraticCurveTo(p.x, p.y, p.x, p.y - L); g.fill();
       g.fillStyle = "#fffdf4"; g.beginPath(); g.arc(p.x, p.y, 4.5 * k, 0, 7); g.fill();
-      g.font = "30px 'Patrick Hand', sans-serif"; g.textAlign = "center";
-      g.fillStyle = "rgba(255,240,205,.92)"; g.fillText(p.nome, p.x, p.y + 50);
+      g.font = "30px 'Patrick Hand', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.shadowColor = "rgba(0,0,0,.7)"; g.shadowBlur = 8;
+      g.fillStyle = "rgba(255,240,205,.95)"; g.fillText(p.nome, p.nx, p.ny);
+      g.shadowBlur = 0; g.textBaseline = "alphabetic";
     }
     // textos
     g.textAlign = "center"; g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 18;
@@ -487,5 +540,215 @@ const Mural = (() => {
     bt.textContent = (pode ? "compartilhar " : "baixar ") + formato;
   }
 
-  return { abrirFormulario, abrirMural, fotoConstelacao };
+  // ── passeio pelo céu: vídeo (gravar) e modo apresentação (telão) ──
+  // a câmera vai de estrela em estrela na ordem em que cada um assinou;
+  // em cada uma aparecem a frase, a assinatura se desenhando e o nome.
+  function criarPasseio(lista, cv, rapido) {
+    const W = 1080, Hh = 1920;
+    cv.width = W; cv.height = Hh;
+    const g = cv.getContext("2d");
+    const fundo = document.createElement("canvas"); fundo.width = W; fundo.height = Hh;
+    fundoCeu(fundo.getContext("2d"), W, Hh, -2000);
+    const A = { x: 130, y: 560, w: W - 260, h: 880 };
+    const { pts, linhas } = constelacao(lista, A, { fonte: 30, raio: 30, folga: 70 });
+    const INI = 4, POR = rapido ? 2.6 : 4.4, FIM = 6;
+    const total = INI + pts.length * POR + FIM;
+    const suave = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+    const visao = { x: W / 2, y: A.y + A.h / 2, z: 1 };
+    const alvo = (p) => ({ x: p.x, y: p.y + 360 / 2.3, z: 2.3 });   // estrela fica em cima, cartão embaixo
+    function camera(t) {
+      if (t < INI) return visao;
+      const k = Math.min(pts.length - 1, Math.floor((t - INI) / POR));
+      const u = (t - INI - k * POR) / POR;
+      if (t >= INI + pts.length * POR) {   // final: volta para o céu inteiro
+        const de = alvo(pts[pts.length - 1]), f = suave((t - INI - pts.length * POR) / 1.8);
+        return { x: de.x + (visao.x - de.x) * f, y: de.y + (visao.y - de.y) * f, z: de.z + (visao.z - de.z) * f };
+      }
+      const de = k === 0 ? visao : alvo(pts[k - 1]), para = alvo(pts[k]), f = suave(u / .3);
+      // no meio do caminho afasta um pouco (parece voo)
+      const zoom = de.z + (para.z - de.z) * f - Math.sin(f * Math.PI) * .45;
+      return { x: de.x + (para.x - de.x) * f, y: de.y + (para.y - de.y) * f, z: Math.max(.9, zoom) };
+    }
+    function estrelaEm(p, k, brilho) {
+      const R = 46 * k, L = 21 * k;
+      let gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, R * (1 + brilho));
+      gr.addColorStop(0, `rgba(255,240,190,${.75 + brilho * .25})`); gr.addColorStop(.25, `rgba(240,200,110,${.3 + brilho * .25})`); gr.addColorStop(1, "rgba(240,200,110,0)");
+      g.fillStyle = gr; g.beginPath(); g.arc(p.x, p.y, R * (1 + brilho), 0, 7); g.fill();
+      g.fillStyle = "rgba(255,250,232,.95)"; g.beginPath();
+      g.moveTo(p.x, p.y - L); g.quadraticCurveTo(p.x, p.y, p.x + L * .8, p.y); g.quadraticCurveTo(p.x, p.y, p.x, p.y + L);
+      g.quadraticCurveTo(p.x, p.y, p.x - L * .8, p.y); g.quadraticCurveTo(p.x, p.y, p.x, p.y - L); g.fill();
+    }
+    function textoQuebrado(txt, x, y, larg, alt) {
+      const linhasT = []; let l = "";
+      for (const p of txt.split(/\s+/)) { const t = l ? l + " " + p : p; if (g.measureText(t).width > larg && l) { linhasT.push(l); l = p; } else l = t; }
+      if (l) linhasT.push(l);
+      linhasT.forEach((ln, i) => g.fillText(ln, x, y + i * alt));
+      return linhasT.length;
+    }
+    function quadro(t) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = 1; g.drawImage(fundo, 0, 0);
+      const c = camera(t);
+      g.setTransform(c.z, 0, 0, c.z, W / 2 - c.x * c.z, Hh / 2 - c.y * c.z);
+      // linhas se desenham na abertura
+      const fl = suave((t - .6) / 2.4);
+      g.lineCap = "round"; g.strokeStyle = "rgba(255,238,200,.5)"; g.lineWidth = 1.8 / Math.sqrt(c.z);
+      linhas.forEach(([a, b], i) => {
+        const f = Math.max(0, Math.min(1, fl * linhas.length - i));
+        if (f <= 0) return;
+        g.beginPath(); g.moveTo(pts[a].x, pts[a].y); g.lineTo(pts[a].x + (pts[b].x - pts[a].x) * f, pts[a].y + (pts[b].y - pts[a].y) * f); g.stroke();
+      });
+      const atual = t >= INI && t < INI + pts.length * POR ? Math.floor((t - INI) / POR) : -1;
+      const noFim = t >= INI + pts.length * POR;
+      // quanto o cartão da frase está visível (as estrelas atrás dele somem)
+      let cartaoA = 0;
+      if (atual >= 0) { const u = (t - INI - atual * POR) / POR; cartaoA = suave((u - .25) / .12) * (1 - suave((u - .9) / .1)); }
+      pts.forEach((p, i) => {
+        const aparece = Math.max(0, Math.min(1, (t - .2 - i * (2.6 / pts.length)) / .5));   // acende na ordem de quem assinou
+        if (!aparece) return;
+        const sy = (p.y - c.y) * c.z + Hh / 2;
+        const atras = sy > 960 ? 1 - cartaoA * .95 : sy < 420 ? 1 - cartaoA * .7 : 1;
+        g.globalAlpha = aparece * atras;
+        const pulso = noFim ? .25 + .2 * Math.sin(t * 4 + i) : i === atual ? .35 + .15 * Math.sin(t * 5) : 0;
+        estrelaEm(p, .8 + brilhoDe(p.nome) * .4, pulso);
+        g.font = "30px 'Patrick Hand', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillStyle = i === atual ? "#ffe08a" : "rgba(255,240,205,.92)";
+        g.fillText(p.nome, p.nx, p.ny);
+      });
+      g.globalAlpha = 1; g.textBaseline = "alphabetic";
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      // título pequeno em cima durante o passeio
+      g.textAlign = "center";
+      const ab = 1 - suave((t - INI + .5) / 1);   // título grande da abertura some
+      if (ab > 0) {
+        g.globalAlpha = ab * suave(t / .8); g.fillStyle = "#f6e7bf"; g.font = "700 96px Caveat, cursive";
+        g.fillText("Constelação da", W / 2, 360); g.fillText("Informática 2", W / 2, 452);
+        g.font = "38px 'Patrick Hand', sans-serif"; g.fillStyle = "rgba(246,231,191,.8)"; g.fillText("3INFO2, turma de 2026", W / 2, 505);
+      }
+      if (atual >= 0) {
+        const it = lista[atual], u = (t - INI - atual * POR) / POR;
+        const ent = suave((u - .25) / .12), sai = 1 - suave((u - .9) / .1);
+        // faixa escura em cima para o título não brigar com as estrelas
+        let gt = g.createLinearGradient(0, 200, 0, 470);
+        gt.addColorStop(0, "rgba(8,18,40,.85)"); gt.addColorStop(.6, "rgba(8,18,40,.55)"); gt.addColorStop(1, "rgba(8,18,40,0)");
+        g.globalAlpha = 1; g.fillStyle = gt; g.fillRect(0, 0, W, 470);
+        g.fillStyle = "rgba(8,18,40,.85)"; g.fillRect(0, 0, W, 200);
+        g.globalAlpha = .85; g.fillStyle = "rgba(246,231,191,.8)"; g.font = "700 54px Caveat, cursive";
+        g.fillText("Constelação da Informática 2", W / 2, 335);
+        // cartão embaixo: frase, assinatura e nome
+        g.globalAlpha = ent * sai;
+        const gr = g.createLinearGradient(0, 980, 0, 1920);
+        gr.addColorStop(0, "rgba(8,18,40,0)"); gr.addColorStop(.18, "rgba(8,18,40,.82)"); gr.addColorStop(1, "rgba(8,18,40,.95)");
+        g.fillStyle = gr; g.fillRect(0, 980, W, 940);
+        g.fillStyle = "#f6e7bf"; g.font = "50px 'Patrick Hand', sans-serif";
+        const nl = textoQuebrado("\u201C" + it.frase + "\u201D", W / 2, 1210, W - 200, 64);
+        const ay = 1210 + nl * 64;
+        g.save(); g.translate(170, ay - 30); g.strokeStyle = "#fbefcd";
+        tinta(g, it.traco, W - 340, 230, { ajustar: true, base: 5, fracao: suave((u - .35) / .45) });
+        g.restore();
+        g.fillStyle = "#ffe08a"; g.font = "700 72px Caveat, cursive"; g.fillText(it.nome, W / 2, ay + 260);
+        g.font = "30px 'Patrick Hand', sans-serif"; g.fillStyle = "rgba(246,231,191,.6)";
+        g.fillText(`${atual + 1} de ${pts.length}`, W / 2, ay + 315);
+      }
+      if (noFim) {
+        const f = suave((t - INI - pts.length * POR - 1.4) / 1.2);
+        g.globalAlpha = f; g.fillStyle = "#f6e7bf"; g.font = "700 96px Caveat, cursive";
+        g.fillText("Constelação da", W / 2, 360); g.fillText("Informática 2", W / 2, 452);
+        g.font = "44px 'Patrick Hand', sans-serif";
+        g.fillText(`${pts.length} ${pts.length === 1 ? "estrela" : "estrelas"}. Cada uma é alguém da turma.`, W / 2, 1560);
+        g.globalAlpha = f * .75; g.font = "32px 'Patrick Hand', sans-serif";
+        g.fillText("deixe a sua: francisco12-cpu.github.io/Carta-Aberta", W / 2, 1620);
+        g.globalAlpha = f * .55; g.font = "26px 'Patrick Hand', sans-serif";
+        g.fillText("feito por Francisco Audir (@filho.af)", W / 2, 1668);
+      }
+      // escurece no fim do vídeo
+      const apaga = suave((t - (total - .8)) / .8);
+      if (apaga > 0) { g.globalAlpha = apaga; g.fillStyle = "#050b18"; g.fillRect(0, 0, W, Hh); }
+      g.globalAlpha = 1;
+    }
+    return { quadro, total, pts };
+  }
+
+  // tela cheia por cima de tudo, com o canvas do passeio
+  function telaPasseio() {
+    const tela = H("div", { class: "tela-passeio" }, document.body);
+    const cv = H("canvas", { "aria-label": "Passeio pelo céu da Informática 2" }, tela);
+    const info = H("div", { class: "passeio-info" }, tela);
+    const sair = H("button", { class: "botao passeio-sair", type: "button", texto: "sair" }, tela);
+    return { tela, cv, info, sair };
+  }
+
+  // modo apresentação: repete sem parar (para telão); toque em "sair" fecha
+  async function apresentar(lista) {
+    await fontesProntas();
+    const { tela, cv, sair } = telaPasseio();
+    const P = criarPasseio(lista, cv, false);
+    try { Som.iniciar(); Som.musica({ vol: .8 }); } catch (e) {}
+    try { if (tela.requestFullscreen) await tela.requestFullscreen(); } catch (e) {}
+    let vivo = true; const t0 = performance.now();
+    const passo = (agora) => { if (!vivo) return; P.quadro(((agora - t0) / 1000) % P.total); requestAnimationFrame(passo); };
+    requestAnimationFrame(passo);
+    const fechar = () => { vivo = false; try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {} tela.remove(); };
+    sair.addEventListener("click", fechar);
+    addEventListener("keydown", function esc(ev) { if (ev.key === "Escape") { fechar(); removeEventListener("keydown", esc); } });
+  }
+
+  // grava o passeio em vídeo (tempo real) com a música da carta
+  async function gravarVideo(lista, rapido, bt) {
+    const cvTeste = document.createElement("canvas");
+    if (!window.MediaRecorder || !cvTeste.captureStream) { bt.textContent = "este navegador não grava vídeo"; return; }
+    await fontesProntas();
+    const { tela, cv, info, sair } = telaPasseio();
+    const P = criarPasseio(lista, cv, rapido);
+    const tipos = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+    const tipo = tipos.find((m) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
+    const fluxo = cv.captureStream(30);
+    try { Som.iniciar(); const a = Som.fluxo(); if (a) a.getAudioTracks().forEach((tr) => fluxo.addTrack(tr)); Som.musica({ vol: .8 }); } catch (e) {}
+    const partes = [];
+    let rec;
+    try { rec = new MediaRecorder(fluxo, tipo ? { mimeType: tipo, videoBitsPerSecond: 4e6 } : { videoBitsPerSecond: 4e6 }); }
+    catch (e) { tela.remove(); bt.textContent = "não consegui gravar neste aparelho"; return; }
+    rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) partes.push(ev.data); };
+    let cancelou = false, vivo = true;
+    sair.textContent = "cancelar";
+    sair.addEventListener("click", () => { cancelou = true; vivo = false; try { rec.stop(); } catch (e) {} tela.remove(); });
+    P.quadro(0);
+    rec.start(500);
+    const t0 = performance.now();
+    const passo = (agora) => {
+      if (!vivo) return;
+      const t = (agora - t0) / 1000;
+      P.quadro(Math.min(t, P.total));
+      info.textContent = `gravando... ${Math.max(0, Math.ceil(P.total - t))} s (deixe a tela ligada)`;
+      if (t < P.total) requestAnimationFrame(passo); else { vivo = false; rec.stop(); }
+    };
+    requestAnimationFrame(passo);
+    rec.onstop = () => {
+      if (cancelou) return;
+      const mime = (rec.mimeType || tipo || "video/webm").split(";")[0];
+      const ext = mime.indexOf("mp4") >= 0 ? "mp4" : "webm";
+      const blob = new Blob(partes, { type: mime });
+      const url = URL.createObjectURL(blob);
+      tela.innerHTML = "";
+      const caixa = H("div", { class: "passeio-pronto" }, tela);
+      H("p", { class: "passeio-titulo", texto: "Vídeo pronto" }, caixa);
+      const v = H("video", { src: url, controls: "", playsinline: "", loop: "" }, caixa);
+      v.muted = false;
+      if (ext === "webm") H("p", { class: "painel-aviso", texto: "Este celular gravou em WebM. Se o Instagram não aceitar, abra o vídeo no CapCut ou na galeria e salve de novo." }, caixa);
+      const linha = H("div", { class: "linha-foto" }, caixa);
+      const nomeArq = "ceu-info2." + ext;
+      let arq = null; try { arq = new File([blob], nomeArq, { type: mime }); } catch (e) {}
+      const pode = !!(arq && navigator.canShare && navigator.canShare({ files: [arq] }));
+      const bS = H("button", { class: "botao principal foto", type: "button", texto: pode ? "compartilhar vídeo" : "baixar vídeo" }, linha);
+      const baixar = () => { const a = H("a", { href: url, download: nomeArq }, document.body); a.click(); a.remove(); };
+      bS.addEventListener("click", () => {
+        if (pode) navigator.share({ files: [arq], title: "O céu da Informática 2" }).catch((e) => { if (!e || e.name !== "AbortError") baixar(); });
+        else baixar();
+      });
+      const bF = H("button", { class: "botao", type: "button", texto: "fechar" }, linha);
+      bF.addEventListener("click", () => { URL.revokeObjectURL(url); tela.remove(); });
+    };
+  }
+
+  return { abrirFormulario, abrirMural, fotoConstelacao, gravarVideo, apresentar, criarPasseio };
 })();
