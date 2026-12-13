@@ -551,3 +551,22 @@ body.cor #poeira { opacity: 1; }
 @keyframes liga { to { stroke-dashoffset: 0; } }
 .pontinho { width: calc(30px * var(--k, 1)); height: calc(30px * var(--k, 1)); margin: calc(-15px * var(--k, 1)) 0 0 calc(-15px * var(--k, 1)); }
 @media (prefers-reduced-motion: reduce) { .linhas-ceu line { animation: none; stroke-dashoffset: 0; } }
+
+/* assinatura: quadro com linha guia */
+.assinar-caixa { position: relative; }
+.assinar-caixa .assinar {
+  display: block; height: 190px;
+  background:
+    linear-gradient(transparent 0 calc(72% - 1px), rgba(29, 47, 82, .28) calc(72% - 1px) 72%, transparent 72%) no-repeat 0 0 / 100% 100%,
+    rgba(255, 255, 255, .75);
+}
+.assinar-dica { position: absolute; left: 14px; top: calc(72% - 30px); font-family: var(--nota); font-size: 22px; color: rgba(29, 47, 82, .35); pointer-events: none; }
+.assinar-dica::before { content: "x "; font-family: sans-serif; font-weight: 700; }
+.grade-assinaturas canvas, .assinatura-vista { display: block; width: 100%; height: 80px; }
+.assinatura-vista { height: 110px; }
+/* sua estrela */
+.pontinho.minha { background: radial-gradient(circle, #fff 0 22%, #ffd76a 36%, rgba(255, 215, 106, .35) 52%, transparent 66%); transform: scale(1.35); }
+.pontinho-nome.meu-nome { color: #ffe08a; font-weight: 700; font-size: 14px; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); z-index: 1; }
+.cartao-frase .botao.foto { margin-top: 12px; }
+.link-mural { display: block; margin: 14px auto 4px; }
+.foto-constelacao.estrela img { width: min(100%, 300px); }

@@ -24,30 +24,88 @@ const Mural = (() => {
   function aviso(caixa, texto) { H("p", { class: "painel-aviso", texto }, caixa); }
 
   // ── assinatura com o dedo: guarda só os pontos (poucos KB) ──
-  function blocoAssinatura(pai) {
-    const cv = H("canvas", { class: "assinar", "aria-label": "Espaço para assinar com o dedo" }, pai);
-    const g = cv.getContext("2d");
-    const tracos = [];
-    let atual = null, total = 0;
-    function medir() {
-      const r = cv.getBoundingClientRect();
-      cv.width = r.width; cv.height = r.height;
-      g.lineCap = "round"; g.lineJoin = "round"; g.lineWidth = 2.6; g.strokeStyle = "#1d2f52";
-      redesenhar(tracos, g, cv.width, cv.height, 1);
+  // traço com curva suave e espessura de caneta (mais grosso devagar, fino rápido)
+  // traco guardado: { r: largura/altura do quadro, t: [[ [x,y], ... ], ...] } (0 a 1)
+  const lerTraco = (tr) => (Array.isArray(tr) ? { r: 2.4, t: tr } : (tr && tr.t ? tr : { r: 2.4, t: [] }));
+
+  // desenha os traços em (0,0,w,h). o.fracao = até onde já foi desenhado (0 a 1);
+  // o.ajustar = encaixa a assinatura no quadro sem esticar; o.base = espessura
+  function tinta(g, traco, w, h, o) {
+    const { r, t: tracos } = lerTraco(traco);
+    const base = o.base || 3;
+    let tx = (x) => x * w, ty = (y) => y * h, esc = 1;
+    if (o.ajustar) {
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const t of tracos) for (const [x, y] of t) { x0 = Math.min(x0, x * r); x1 = Math.max(x1, x * r); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      if (x0 > x1) return;
+      const bw = Math.max(x1 - x0, .05), bh = Math.max(y1 - y0, .05), m = .1;
+      esc = Math.min(w * (1 - 2 * m) / bw, h * (1 - 2 * m) / bh);
+      const ox = (w - bw * esc) / 2 - x0 * esc, oy = (h - bh * esc) / 2 - y0 * esc;
+      tx = (x) => ox + x * r * esc; ty = (y) => oy + y * esc;
     }
-    requestAnimationFrame(medir);
-    const ponto = (ev) => { const r = cv.getBoundingClientRect(); return [+((ev.clientX - r.left) / r.width).toFixed(3), +((ev.clientY - r.top) / r.height).toFixed(3)]; };
-    const comeca = (ev) => { atual = [ponto(ev)]; tracos.push(atual); };
-    const move = (ev) => {
-      if (!atual || total > 900) return;
+    const tot = tracos.reduce((s, t) => s + t.length, 0);
+    let falta = Math.floor(tot * (o.fracao == null ? 1 : o.fracao));
+    g.lineCap = "round"; g.lineJoin = "round";
+    for (const t of tracos) {
+      if (falta <= 0) break;
+      const n = Math.min(t.length, falta);
+      const P = t.slice(0, n).map(([x, y]) => [tx(x), ty(y)]);
+      if (n === 1) { g.fillStyle = g.strokeStyle; g.beginPath(); g.arc(P[0][0], P[0][1], base * .6, 0, 7); g.fill(); }
+      let lw = base, ax = P[0][0], ay = P[0][1];
+      for (let i = 1; i < n; i++) {
+        const [px, py] = P[i - 1], [qx, qy] = P[i];
+        const d = Math.hypot(qx - px, qy - py) / Math.max(w, h) * 300;
+        lw = lw * .65 + base * Math.max(.5, Math.min(1.35, 1.45 - d / 14)) * .35;
+        const mx = (px + qx) / 2, my = (py + qy) / 2;
+        g.lineWidth = lw; g.beginPath(); g.moveTo(ax, ay);
+        if (i === n - 1) { g.quadraticCurveTo(px, py, qx, qy); } else g.quadraticCurveTo(px, py, mx, my);
+        g.stroke(); ax = mx; ay = my;
+      }
+      falta -= t.length;
+    }
+  }
+
+  // canvas nítido em tela de celular (retina)
+  function nitido(cv) {
+    const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+    const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { g, w: r.width, h: r.height };
+  }
+
+  function blocoAssinatura(pai) {
+    const caixa = H("div", { class: "assinar-caixa" }, pai);
+    const cv = H("canvas", { class: "assinar", "aria-label": "Espaço para assinar com o dedo" }, caixa);
+    const dica = H("span", { class: "assinar-dica", "aria-hidden": "true", texto: "assine aqui" }, caixa);
+    const tracos = [];
+    let atual = null, total = 0, M = null, pedido = false;
+    const pintar = () => {
+      pedido = false;
+      M.g.clearRect(0, 0, M.w, M.h); M.g.strokeStyle = "#1d2f52";
+      tinta(M.g, { r: M.w / M.h, t: tracos }, M.w, M.h, { base: 3.2 });
+    };
+    const pedir = () => { if (!pedido) { pedido = true; requestAnimationFrame(pintar); } };
+    requestAnimationFrame(() => { M = nitido(cv); pintar(); });
+    addEventListener("resize", () => { if (cv.isConnected) { M = nitido(cv); pintar(); } });
+    const ponto = (ev) => { const r = cv.getBoundingClientRect(); return [+((ev.clientX - r.left) / r.width).toFixed(4), +((ev.clientY - r.top) / r.height).toFixed(4)]; };
+    const comeca = (ev) => { atual = [ponto(ev)]; tracos.push(atual); dica.hidden = true; pedir(); };
+    const junta = (ev) => {
+      if (!atual || total > 1500) return;
       const p = ponto(ev), a = atual[atual.length - 1];
-      if (Math.hypot(p[0] - a[0], p[1] - a[1]) < .006) return;
+      if (Math.hypot(p[0] - a[0], p[1] - a[1]) < .0035) return;
       atual.push(p); total++;
-      g.beginPath(); g.moveTo(a[0] * cv.width, a[1] * cv.height); g.lineTo(p[0] * cv.width, p[1] * cv.height); g.stroke();
+    };
+    const move = (ev) => {
+      if (!atual) return;
+      // pontos "escondidos" entre um quadro e outro: traço rápido fica liso
+      let lista = null;
+      try { if (ev.getCoalescedEvents) lista = ev.getCoalescedEvents(); } catch (e) {}
+      if (lista && lista.length) lista.forEach(junta); else junta(ev);
+      pedir();
     };
     const soltar = () => { atual = null; };
     if (window.PointerEvent) {
-      cv.addEventListener("pointerdown", (ev) => { try { cv.setPointerCapture(ev.pointerId); } catch (e) {} comeca(ev); });
+      cv.addEventListener("pointerdown", (ev) => { ev.preventDefault(); try { cv.setPointerCapture(ev.pointerId); } catch (e) {} comeca(ev); });
       cv.addEventListener("pointermove", move);
       cv.addEventListener("pointerup", soltar); cv.addEventListener("pointercancel", soltar);
     } else {
@@ -58,39 +116,34 @@ const Mural = (() => {
       cv.addEventListener("mousedown", comeca); cv.addEventListener("mousemove", (ev) => { if (ev.buttons) move(ev); }); addEventListener("mouseup", soltar);
     }
     return {
-      tracos,
-      limpar() { tracos.length = 0; total = 0; g.clearRect(0, 0, cv.width, cv.height); },
+      traco: () => ({ r: +(M ? M.w / M.h : 2.4).toFixed(3), t: tracos }),
+      desfazer() { const t = tracos.pop(); if (t) total -= t.length; if (!tracos.length) dica.hidden = false; pedir(); },
+      limpar() { tracos.length = 0; total = 0; dica.hidden = false; pedir(); },
       vazio: () => tracos.reduce((s, t) => s + t.length, 0) < 4,
     };
   }
 
   function guardado() { try { return localStorage.getItem("muralEnviado"); } catch (e) { return null; } }
 
-  // desenha uma assinatura (fracao de 0 a 1 = até onde já foi desenhada)
-  function redesenhar(tracos, g, w, h, fracao) {
-    const tot = tracos.reduce((s, t) => s + t.length, 0);
-    let falta = Math.floor(tot * fracao);
-    g.clearRect(0, 0, w, h);
-    for (const t of tracos) {
-      if (falta <= 0) break;
-      g.beginPath();
-      t.slice(0, falta).forEach(([x, y], i) => (i ? g.lineTo(x * w, y * h) : g.moveTo(x * w, y * h)));
-      g.stroke();
-      falta -= t.length;
-    }
-  }
-  function animarAssinatura(cv, tracos) {
-    const g = cv.getContext("2d");
-    const r = cv.getBoundingClientRect();
-    cv.width = r.width; cv.height = r.height;
-    g.lineCap = "round"; g.lineJoin = "round"; g.lineWidth = 2.4; g.strokeStyle = "#1d2f52";
+  // a assinatura se desenha de novo, encaixada no quadro
+  function animarAssinatura(cv, traco, cor) {
+    const M = nitido(cv);
+    const base = Math.max(1.6, Math.min(3, M.w / 120));
     const t0 = performance.now();
     const passo = (t) => {
       const f = Math.min(1, (t - t0) / 1800);
-      redesenhar(tracos, g, cv.width, cv.height, f);
+      M.g.clearRect(0, 0, M.w, M.h); M.g.strokeStyle = cor || "#1d2f52";
+      tinta(M.g, traco, M.w, M.h, { fracao: f, ajustar: true, base });
       if (f < 1) requestAnimationFrame(passo);
     };
     requestAnimationFrame(passo);
+  }
+
+  // quantos dias faltam para o mural parar de aceitar frases
+  function faltam() {
+    const d = Math.ceil((Date.parse(MURAL.fecha) - Date.now()) / 864e5);
+    const dia = new Date(MURAL.fecha).toLocaleDateString("pt-BR", { day: "numeric", month: "long" });
+    return d > 1 ? `O mural recebe frases até ${dia}. Faltam ${d} dias.` : d === 1 ? `O mural fecha amanhã, ${dia}.` : "";
   }
 
   // ── formulário: nome, frase e assinatura ──
@@ -99,6 +152,7 @@ const Mural = (() => {
     if (!ligado()) return aviso(caixa, "O mural abre em breve. Volte aqui mais tarde para deixar sua frase e sua assinatura.");
     if (!aberto()) return aviso(caixa, "O mural não está aceitando frases agora. Mas você ainda pode ver o que a turma deixou.");
     if (guardado()) aviso(caixa, "Você já mandou uma frase deste aparelho. Se mandar outra, as duas aparecem.");
+    if (faltam()) aviso(caixa, faltam());
 
     const form = H("form", { class: "form-mural" }, caixa);
     H("label", { for: "mNome", texto: "Quem é você?" }, form);
@@ -117,10 +171,12 @@ const Mural = (() => {
     H("span", { class: "rotulo", texto: "Sua assinatura (com o dedo)" }, form);
     const ass = blocoAssinatura(form);
     const linha = H("div", { class: "form-botoes" }, form);
-    const bLimpar = H("button", { type: "button", class: "botao", texto: "apagar assinatura" }, linha);
+    const bDesfazer = H("button", { type: "button", class: "botao", texto: "desfazer" }, linha);
+    const bLimpar = H("button", { type: "button", class: "botao", texto: "apagar" }, linha);
     const bEnviar = H("button", { type: "submit", class: "botao principal", texto: "enviar" }, linha);
     const status = H("p", { class: "painel-aviso", role: "status" }, form);
     bLimpar.addEventListener("click", () => ass.limpar());
+    bDesfazer.addEventListener("click", () => ass.desfazer());
 
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
@@ -132,10 +188,10 @@ const Mural = (() => {
       try {
         const r = await fetch(`${MURAL.url}/rest/v1/mural`, {
           method: "POST", headers: { ...cab(), Prefer: "return=minimal" },
-          body: JSON.stringify({ nome, frase: frase.value.trim(), traco: ass.tracos }),
+          body: JSON.stringify({ nome, frase: frase.value.trim(), traco: ass.traco() }),
         });
         if (!r.ok) throw new Error(r.status);
-        try { localStorage.setItem("muralEnviado", "1"); } catch (e) {}
+        try { localStorage.setItem("muralEnviado", "1"); localStorage.setItem("muralNome", nome); } catch (e) {}
         form.innerHTML = "";
         aviso(form, "Enviado. Sua frase já está no mural. Obrigado.");
         Som.sinos();
@@ -149,6 +205,7 @@ const Mural = (() => {
   // ── o mural: um céu com um pontinho para cada frase ──
   async function abrirMural() {
     const caixa = painel("O céu da Informática 2");
+    try { Som.iniciar(); } catch (e) {}
     if (!ligado()) return aviso(caixa, "O mural abre em breve. Volte aqui mais tarde.");
     const status = H("p", { class: "painel-aviso", texto: "carregando..." }, caixa);
     let lista = [];
@@ -161,6 +218,7 @@ const Mural = (() => {
       return;
     }
     status.textContent = lista.length ? `${lista.length} ${lista.length === 1 ? "pessoa deixou" : "pessoas deixaram"} um pedacinho aqui. Toque nos pontinhos.` : "Ainda não tem nenhuma frase aprovada. Seja a primeira pessoa.";
+    if (aberto() && faltam()) aviso(caixa, faltam());
     if (lista.length) {
       // dois formatos: post (1080x1350) e story (1080x1920)
       const linhaFoto = H("div", { class: "linha-foto" }, caixa);
@@ -181,11 +239,17 @@ const Mural = (() => {
       svg += `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${q.x.toFixed(1)}" y2="${q.y.toFixed(1)}" pathLength="1" style="animation-delay:${(k * .12).toFixed(2)}s"/>`;
     });
     ceu.insertAdjacentHTML("afterbegin", svg + "</svg>");
+    // um "plim" suave enquanto as primeiras linhas se desenham
+    lay.linhas.slice(0, 8).forEach((_, k) => setTimeout(() => { try { Som.ding(k); } catch (e) {} }, 300 + k * 240));
+    let meu = null; try { meu = localStorage.getItem("muralNome"); } catch (e) {}
+    const minha = meu ? lista.map((it) => it.nome).lastIndexOf(meu) : -1;
     lista.forEach((item, i) => {
       const pt = lay.pts[i];
       const x = (pt.x / cw * 100).toFixed(2), y = (pt.y / chh * 100).toFixed(2);
       const b = H("button", { class: "pontinho", type: "button", style: `left:${x}%;top:${y}%;--d:${(i % 7) * .4}s;--k:${(.85 + brilhoDe(item.nome) * .35).toFixed(2)}`, "aria-label": "Frase de " + item.nome }, ceu);
-      H("span", { class: "pontinho-nome", style: `left:${x}%;top:${y}%`, texto: item.nome.split(" ")[0] }, ceu);
+      const eu = i === minha;
+      H("span", { class: "pontinho-nome" + (eu ? " meu-nome" : ""), style: `left:${x}%;top:${y}%`, texto: item.nome.split(" ")[0] + (eu ? " (você)" : "") }, ceu);
+      if (eu) b.classList.add("minha");
       b.addEventListener("click", () => {
         ceu.querySelectorAll(".pontinho.aceso").forEach((p) => p.classList.remove("aceso"));
         b.classList.add("aceso");
@@ -195,8 +259,20 @@ const Mural = (() => {
         const cv = H("canvas", { class: "assinatura-vista", "aria-hidden": "true" }, cartao);
         H("p", { class: "cartao-nome", texto: item.nome }, cartao);
         requestAnimationFrame(() => animarAssinatura(cv, item.traco || []));
-        Som.ding(i);
+        const bE = H("button", { class: "botao principal foto", type: "button", texto: "foto desta estrela" }, cartao);
+        bE.addEventListener("click", () => { if (!bE.dataset.pronta) fotoEstrela(item, bE); });
+        try { Som.ding(i); } catch (e) {}
       });
+    });
+    // link que abre direto no mural (para bio ou grupo)
+    const bLink = H("button", { class: "botao link-mural", type: "button", texto: "copiar link do mural" }, caixa);
+    bLink.addEventListener("click", async () => {
+      const link = location.origin + location.pathname + "?mural";
+      try {
+        if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: "O céu da Informática 2", url: link });
+        else if (navigator.clipboard) { await navigator.clipboard.writeText(link); bLink.textContent = "link copiado"; }
+        else copiarVelho(link, bLink);
+      } catch (e) { if (!e || e.name !== "AbortError") copiarVelho(link, bLink); }
     });
     // todas as assinaturas juntas, como na camisa
     if (lista.length) {
@@ -254,16 +330,8 @@ const Mural = (() => {
   // brilho de cada estrela: sempre igual para o mesmo nome (0 a 1)
   function brilhoDe(nome) { let h = 7; for (const ch of nome) h = (h * 33 + ch.charCodeAt(0)) >>> 0; return (h % 100) / 100; }
 
-  async function fotoConstelacao(lista, caixa, bt, formato) {
-    const story = formato === "story";
-    bt.disabled = true; bt.textContent = "montando a foto...";
-    try { if (document.fonts) await Promise.all([document.fonts.load("700 90px Caveat"), document.fonts.load("40px 'Patrick Hand'")]); } catch (e) {}
-    const W = 1080, Hh = story ? 1920 : 1350;
-    // story: o Instagram cobre ~250px em cima e ~300px embaixo, então tudo desce
-    const T = story ? 300 : 0;
-    const cv = document.createElement("canvas"); cv.width = W; cv.height = Hh;
-    const g = cv.getContext("2d");
-    // céu
+  // céu de fundo das fotos: degradê, via láctea, nebulosas, estrelinhas, estrela cadente
+  function fundoCeu(g, W, Hh, T) {
     let gr = g.createRadialGradient(W * .5, Hh * 1.05, 50, W * .5, Hh * .6, Hh);
     gr.addColorStop(0, "#4a7cb8"); gr.addColorStop(.45, "#1d3a66"); gr.addColorStop(1, "#0b1730");
     g.fillStyle = gr; g.fillRect(0, 0, W, Hh);
@@ -290,6 +358,92 @@ const Mural = (() => {
     gr.addColorStop(0, "rgba(255,245,220,0)"); gr.addColorStop(1, "rgba(255,245,220,.8)");
     g.strokeStyle = gr; g.lineWidth = 2.5; g.lineCap = "round";
     g.beginPath(); g.moveTo(W * .7, T + 70); g.lineTo(W * .9, T + 20); g.stroke();
+  }
+
+  async function fontesProntas() {
+    try { if (document.fonts) await Promise.all([document.fonts.load("700 90px Caveat"), document.fonts.load("40px 'Patrick Hand'")]); } catch (e) {}
+  }
+
+  // mostra a foto (segurar o dedo salva) e transforma o botão em compartilhar/baixar
+  function entregarFoto(cv, bt, ondePor, classe, nomeArq, rotulo) {
+    const url = cv.toDataURL("image/png");
+    let vista = ondePor.parentNode.querySelector(".foto-constelacao." + classe);
+    if (!vista) { vista = H("div", { class: "foto-constelacao " + classe }); ondePor.parentNode.insertBefore(vista, ondePor.nextSibling); }
+    vista.innerHTML = "";
+    H("img", { src: url, alt: rotulo }, vista);
+    H("p", { class: "painel-aviso", texto: "Se o botão não funcionar, segure o dedo na foto e salve." }, vista);
+    vista.scrollIntoView({ behavior: "smooth", block: "start" });
+    bt.disabled = false;
+    // arquivo pronto ANTES do toque: o iPhone só deixa compartilhar logo depois do toque
+    const bin = atob(url.split(",")[1]), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    let arq = null;
+    try { arq = new File([bytes], nomeArq, { type: "image/png" }); } catch (e) {}
+    const pode = !!(arq && navigator.canShare && navigator.canShare({ files: [arq] }));
+    const baixar = () => { const a = H("a", { href: url, download: nomeArq }, document.body); a.click(); a.remove(); };
+    bt.onclick = () => {
+      if (pode) navigator.share({ files: [arq], title: rotulo }).catch((e) => { if (!e || e.name !== "AbortError") baixar(); });
+      else baixar();
+    };
+    bt.dataset.pronta = "1";
+    return pode;
+  }
+
+  // foto de uma estrela só: frase + assinatura + nome (story 1080x1920)
+  async function fotoEstrela(item, bt) {
+    bt.disabled = true; bt.textContent = "montando a foto...";
+    await fontesProntas();
+    const W = 1080, Hh = 1920, T = 300;
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = Hh;
+    const g = cv.getContext("2d");
+    fundoCeu(g, W, Hh, T);
+    g.textAlign = "center";
+    g.fillStyle = "rgba(246,231,191,.75)"; g.font = "700 60px Caveat, cursive";
+    g.fillText("Constelação da Informática 2", W / 2, T + 40);
+    // a estrela da pessoa
+    const sx = W / 2, sy = T + 190;
+    let gr = g.createRadialGradient(sx, sy, 0, sx, sy, 110);
+    gr.addColorStop(0, "rgba(255,240,190,.95)"); gr.addColorStop(.25, "rgba(240,200,110,.35)"); gr.addColorStop(1, "rgba(240,200,110,0)");
+    g.fillStyle = gr; g.beginPath(); g.arc(sx, sy, 110, 0, 7); g.fill();
+    const L = 48; g.fillStyle = "#fffaf0"; g.beginPath();
+    g.moveTo(sx, sy - L); g.quadraticCurveTo(sx, sy, sx + L * .8, sy); g.quadraticCurveTo(sx, sy, sx, sy + L);
+    g.quadraticCurveTo(sx, sy, sx - L * .8, sy); g.quadraticCurveTo(sx, sy, sx, sy - L); g.fill();
+    // frase, quebrada em linhas
+    g.fillStyle = "#f6e7bf"; g.font = "58px 'Patrick Hand', sans-serif";
+    const linhas = []; let linha = "";
+    for (const p of ("\u201C" + item.frase + "\u201D").split(/\s+/)) {
+      const t = linha ? linha + " " + p : p;
+      if (g.measureText(t).width > W - 200 && linha) { linhas.push(linha); linha = p; } else linha = t;
+    }
+    if (linha) linhas.push(linha);
+    const y0 = T + 400 + Math.max(0, (5 - linhas.length) * 30);
+    linhas.forEach((l, i) => g.fillText(l, W / 2, y0 + i * 76));
+    // assinatura em tinta clara
+    const ay = y0 + linhas.length * 76 + 40;
+    g.save(); g.translate(190, ay); g.strokeStyle = "#fbefcd";
+    tinta(g, item.traco, W - 380, 300, { ajustar: true, base: 5 });
+    g.restore();
+    g.fillStyle = "#f6e7bf"; g.font = "700 76px Caveat, cursive";
+    g.fillText(item.nome, W / 2, ay + 390);
+    g.fillStyle = "rgba(246,231,191,.7)"; g.font = "32px 'Patrick Hand', sans-serif";
+    g.fillText("deixe a sua: francisco12-cpu.github.io/Carta-Aberta", W / 2, 1715);
+    g.fillStyle = "rgba(246,231,191,.5)"; g.font = "26px 'Patrick Hand', sans-serif";
+    g.fillText("feito por Francisco Audir (@filho.af)", W / 2, 1764);
+    const pode = entregarFoto(cv, bt, bt, "estrela", "estrela-" + item.nome.split(" ")[0].toLowerCase() + ".png", "Estrela de " + item.nome);
+    bt.textContent = pode ? "compartilhar" : "baixar a foto";
+  }
+
+  async function fotoConstelacao(lista, caixa, bt, formato) {
+    const story = formato === "story";
+    bt.disabled = true; bt.textContent = "montando a foto...";
+    await fontesProntas();
+    const W = 1080, Hh = story ? 1920 : 1350;
+    // story: o Instagram cobre ~250px em cima e ~300px embaixo, então tudo desce
+    const T = story ? 300 : 0;
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = Hh;
+    const g = cv.getContext("2d");
+    fundoCeu(g, W, Hh, T);
+    let gr;
     // área das estrelas da turma
     const A = story ? { x: 110, y: 640, w: W - 220, h: 900 } : { x: 90, y: 300, w: W - 180, h: Hh - 560 };
     const { pts, linhas } = constelacao(lista, A, pts_min(lista.length), 1.6);
@@ -329,29 +483,8 @@ const Mural = (() => {
     g.fillText("feito por Francisco Audir (@filho.af)", W / 2, story ? 1764 : Hh - 62);
 
     // mostra a foto (segurar o dedo para salvar) e oferece compartilhar/baixar
-    const url = cv.toDataURL("image/png");
-    // cada formato tem sua própria prévia, logo abaixo dos botões
-    let vista = caixa.querySelector(".foto-constelacao." + formato);
-    if (!vista) { const l = bt.parentNode; vista = H("div", { class: "foto-constelacao " + formato }); l.parentNode.insertBefore(vista, l.nextSibling); }
-    vista.innerHTML = "";
-    H("img", { src: url, alt: "Constelação da Informática 2" }, vista);
-    H("p", { class: "painel-aviso", texto: "Se o botão não funcionar, segure o dedo na foto e salve." }, vista);
-    vista.scrollIntoView({ behavior: "smooth", block: "start" });
-    bt.disabled = false;
-    const nomeArq = "constelacao-info2-" + formato + ".png";
-    // arquivo pronto ANTES do toque: o iPhone só deixa compartilhar logo depois do toque
-    const bin = atob(url.split(",")[1]), bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    let arq = null;
-    try { arq = new File([bytes], nomeArq, { type: "image/png" }); } catch (e) {}
-    const baixar = () => { const a = H("a", { href: url, download: nomeArq }, document.body); a.click(); a.remove(); };
-    bt.onclick = () => {
-      if (arq && navigator.canShare && navigator.canShare({ files: [arq] })) {
-        navigator.share({ files: [arq], title: "Constelação da Informática 2" }).catch((e) => { if (!e || e.name !== "AbortError") baixar(); });
-      } else baixar();
-    };
-    bt.dataset.pronta = "1";
-    bt.textContent = (arq && navigator.canShare && navigator.canShare({ files: [arq] })) ? ("compartilhar " + formato) : ("baixar " + formato);
+    const pode = entregarFoto(cv, bt, bt.parentNode, formato, "constelacao-info2-" + formato + ".png", "Constelação da Informática 2");
+    bt.textContent = (pode ? "compartilhar " : "baixar ") + formato;
   }
 
   return { abrirFormulario, abrirMural, fotoConstelacao };

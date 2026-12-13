@@ -581,6 +581,8 @@ montarControles();
 const inicial = parseInt(Q.get("pagina"), 10);
 if (inicial >= 1 && inicial <= TOTAL) abrirFolha(inicial, true);
 // teste: ?abrir=frase ou ?abrir=mural abre o painel do mural direto
+// ?mural abre direto o céu da turma (link da bio ou do grupo)
+if (Q.has("mural")) Mural.abrirMural();
 if (Q.get("abrir") === "frase") Mural.abrirFormulario();
 if (Q.get("abrir") === "mural") Mural.abrirMural();
 if (Q.get("abrir") === "foto") Mural.abrirMural().then(() => { const b = document.querySelector('.botao.foto[data-formato="' + (Q.get("formato") || "post") + '"]'); if (b) b.click(); });
