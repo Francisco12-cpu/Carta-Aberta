@@ -583,4 +583,4 @@ if (inicial >= 1 && inicial <= TOTAL) abrirFolha(inicial, true);
 // teste: ?abrir=frase ou ?abrir=mural abre o painel do mural direto
 if (Q.get("abrir") === "frase") Mural.abrirFormulario();
 if (Q.get("abrir") === "mural") Mural.abrirMural();
-if (Q.get("abrir") === "foto") Mural.abrirMural().then(() => { const b = document.querySelector(".botao.foto"); if (b) b.click(); });
+if (Q.get("abrir") === "foto") Mural.abrirMural().then(() => { const b = document.querySelector('.botao.foto[data-formato="' + (Q.get("formato") || "post") + '"]'); if (b) b.click(); });

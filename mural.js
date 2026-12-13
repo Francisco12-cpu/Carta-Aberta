@@ -162,8 +162,12 @@ const Mural = (() => {
     }
     status.textContent = lista.length ? `${lista.length} ${lista.length === 1 ? "pessoa deixou" : "pessoas deixaram"} um pedacinho aqui. Toque nos pontinhos.` : "Ainda não tem nenhuma frase aprovada. Seja a primeira pessoa.";
     if (lista.length) {
-      const bFoto = H("button", { class: "botao principal foto", type: "button", texto: "foto da constelação para o Instagram" }, caixa);
-      bFoto.addEventListener("click", () => { if (!bFoto.dataset.pronta) fotoConstelacao(lista, caixa, bFoto); });
+      // dois formatos: post (1080x1350) e story (1080x1920)
+      const linhaFoto = H("div", { class: "linha-foto" }, caixa);
+      [["post", "foto para post"], ["story", "foto para story"]].forEach(([fmt, txt]) => {
+        const b = H("button", { class: "botao principal foto", type: "button", texto: txt, "data-formato": fmt }, linhaFoto);
+        b.addEventListener("click", () => { if (!b.dataset.pronta) fotoConstelacao(lista, caixa, b, fmt); });
+      });
     }
     const ceu = H("div", { class: "ceu" }, caixa);
     const cartao = H("div", { class: "cartao-frase", hidden: "" }, caixa);
@@ -203,10 +207,13 @@ const Mural = (() => {
     return [(6 + (hsh % 880) / 10) / 100, (8 + ((hsh >>> 10) % 820) / 10) / 100];
   }
 
-  async function fotoConstelacao(lista, caixa, bt) {
+  async function fotoConstelacao(lista, caixa, bt, formato) {
+    const story = formato === "story";
     bt.disabled = true; bt.textContent = "montando a foto...";
     try { if (document.fonts) await Promise.all([document.fonts.load("700 90px Caveat"), document.fonts.load("40px 'Patrick Hand'")]); } catch (e) {}
-    const W = 1080, Hh = 1350;
+    const W = 1080, Hh = story ? 1920 : 1350;
+    // story: o Instagram cobre ~250px em cima e ~300px embaixo, então tudo desce
+    const T = story ? 300 : 0;
     const cv = document.createElement("canvas"); cv.width = W; cv.height = Hh;
     const g = cv.getContext("2d");
     // céu
@@ -226,7 +233,7 @@ const Mural = (() => {
       g.beginPath(); g.arc(r() * W, r() * Hh, tam, 0, 7); g.fill();
     }
     // área das estrelas da turma
-    const A = { x: 90, y: 300, w: W - 180, h: Hh - 560 };
+    const A = story ? { x: 110, y: 640, w: W - 220, h: 900 } : { x: 90, y: 300, w: W - 180, h: Hh - 560 };
     const pts = lista.map((it, i) => { const p = posicao(it, i); return { x: A.x + p[0] * A.w, y: A.y + p[1] * A.h, nome: it.nome.split(" ")[0] }; });
     // afasta estrelas muito próximas (nomes não se encostam)
     const MIN = pts.length > 30 ? 95 : 135;
@@ -271,28 +278,29 @@ const Mural = (() => {
     // textos
     g.textAlign = "center"; g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 18;
     g.fillStyle = "#f6e7bf"; g.font = "700 96px Caveat, cursive";
-    g.fillText("Constelação da", W / 2, 140); g.fillText("Informática 2", W / 2, 232);
+    g.fillText("Constelação da", W / 2, 140 + T); g.fillText("Informática 2", W / 2, 232 + T);
     g.shadowBlur = 0;
     g.fillStyle = "rgba(246,231,191,.75)"; g.font = "36px 'Patrick Hand', sans-serif";
-    g.fillText("3INFO2, turma de 2026", W / 2, 282);
+    g.fillText("3INFO2, turma de 2026", W / 2, 282 + T);
     const n = lista.length;
     g.fillStyle = "#f6e7bf"; g.font = "44px 'Patrick Hand', sans-serif";
-    g.fillText(`${n} ${n === 1 ? "estrela" : "estrelas"}. Cada uma é alguém da turma.`, W / 2, Hh - 170);
+    g.fillText(`${n} ${n === 1 ? "estrela" : "estrelas"}. Cada uma é alguém da turma.`, W / 2, story ? 1660 : Hh - 170);
     g.fillStyle = "rgba(246,231,191,.7)"; g.font = "32px 'Patrick Hand', sans-serif";
-    g.fillText("deixe a sua: francisco12-cpu.github.io/Carta-Aberta", W / 2, Hh - 115);
+    g.fillText("deixe a sua: francisco12-cpu.github.io/Carta-Aberta", W / 2, story ? 1715 : Hh - 115);
     g.fillStyle = "rgba(246,231,191,.5)"; g.font = "26px 'Patrick Hand', sans-serif";
-    g.fillText("feito por Francisco Audir (@filho.af)", W / 2, Hh - 62);
+    g.fillText("feito por Francisco Audir (@filho.af)", W / 2, story ? 1764 : Hh - 62);
 
     // mostra a foto (segurar o dedo para salvar) e oferece compartilhar/baixar
     const url = cv.toDataURL("image/png");
-    let vista = caixa.querySelector(".foto-constelacao");
-    if (!vista) { vista = H("div", { class: "foto-constelacao" }); bt.parentNode.insertBefore(vista, bt.nextSibling); }
+    // cada formato tem sua própria prévia, logo abaixo dos botões
+    let vista = caixa.querySelector(".foto-constelacao." + formato);
+    if (!vista) { const l = bt.parentNode; vista = H("div", { class: "foto-constelacao " + formato }); l.parentNode.insertBefore(vista, l.nextSibling); }
     vista.innerHTML = "";
     H("img", { src: url, alt: "Constelação da Informática 2" }, vista);
     H("p", { class: "painel-aviso", texto: "Se o botão não funcionar, segure o dedo na foto e salve." }, vista);
     vista.scrollIntoView({ behavior: "smooth", block: "start" });
     bt.disabled = false;
-    const nomeArq = "constelacao-info2.png";
+    const nomeArq = "constelacao-info2-" + formato + ".png";
     // arquivo pronto ANTES do toque: o iPhone só deixa compartilhar logo depois do toque
     const bin = atob(url.split(",")[1]), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -305,7 +313,7 @@ const Mural = (() => {
       } else baixar();
     };
     bt.dataset.pronta = "1";
-    bt.textContent = (arq && navigator.canShare && navigator.canShare({ files: [arq] })) ? "compartilhar no Instagram" : "baixar a foto";
+    bt.textContent = (arq && navigator.canShare && navigator.canShare({ files: [arq] })) ? ("compartilhar " + formato) : ("baixar " + formato);
   }
 
   return { abrirFormulario, abrirMural, fotoConstelacao };
