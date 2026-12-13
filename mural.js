@@ -171,11 +171,20 @@ const Mural = (() => {
     }
     const ceu = H("div", { class: "ceu" }, caixa);
     const cartao = H("div", { class: "cartao-frase", hidden: "" }, caixa);
+    // céu maior quando tem mais gente
+    ceu.style.height = Math.min(480, Math.max(300, 150 + lista.length * 13)) + "px";
+    const cw = ceu.clientWidth || 440, chh = ceu.clientHeight || 300;
+    const lay = constelacao(lista, { x: cw * .08, y: chh * .07, w: cw * .84, h: chh * .8 }, cw < 400 ? 54 : 62, 1.9);
+    let svg = `<svg class="linhas-ceu" viewBox="0 0 ${cw} ${chh}" aria-hidden="true">`;
+    lay.linhas.forEach(([a1, b1], k) => {
+      const p = lay.pts[a1], q = lay.pts[b1];
+      svg += `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${q.x.toFixed(1)}" y2="${q.y.toFixed(1)}" pathLength="1" style="animation-delay:${(k * .12).toFixed(2)}s"/>`;
+    });
+    ceu.insertAdjacentHTML("afterbegin", svg + "</svg>");
     lista.forEach((item, i) => {
-      // posição fixa para cada nome (sempre no mesmo lugar do céu)
-      let hsh = 0; for (const ch of item.nome + i) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
-      const x = 6 + (hsh % 880) / 10, y = 8 + ((hsh >>> 10) % 820) / 10;
-      const b = H("button", { class: "pontinho", type: "button", style: `left:${x}%;top:${y}%;--d:${(i % 7) * .4}s`, "aria-label": "Frase de " + item.nome }, ceu);
+      const pt = lay.pts[i];
+      const x = (pt.x / cw * 100).toFixed(2), y = (pt.y / chh * 100).toFixed(2);
+      const b = H("button", { class: "pontinho", type: "button", style: `left:${x}%;top:${y}%;--d:${(i % 7) * .4}s;--k:${(.85 + brilhoDe(item.nome) * .35).toFixed(2)}`, "aria-label": "Frase de " + item.nome }, ceu);
       H("span", { class: "pontinho-nome", style: `left:${x}%;top:${y}%`, texto: item.nome.split(" ")[0] }, ceu);
       b.addEventListener("click", () => {
         ceu.querySelectorAll(".pontinho.aceso").forEach((p) => p.classList.remove("aceso"));
@@ -207,6 +216,44 @@ const Mural = (() => {
     return [(6 + (hsh % 880) / 10) / 100, (8 + ((hsh >>> 10) % 820) / 10) / 100];
   }
 
+  // monta a constelação dentro de uma área: posição fixa por nome, afasta quem
+  // ficou perto demais (ry pesa mais o vertical, porque o nome fica embaixo)
+  // e liga as estrelas pela árvore mínima (Prim), como constelação de verdade
+  function constelacao(lista, A, MIN, ry) {
+    const pts = lista.map((it, i) => { const p = posicao(it, i); return { x: A.x + p[0] * A.w, y: A.y + p[1] * A.h, nome: it.nome.split(" ")[0], i }; });
+    for (let volta = 0; volta < 120; volta++) {
+      let mexeu = false;
+      for (let a = 0; a < pts.length; a++) for (let b = a + 1; b < pts.length; b++) {
+        const dx = pts[b].x - pts[a].x, dy = (pts[b].y - pts[a].y) * ry, d = Math.hypot(dx, dy) || 1;
+        if (d < MIN) {
+          const f = (MIN - d) / 2 / d; mexeu = true;
+          pts[a].x -= dx * f; pts[b].x += dx * f; pts[a].y -= dy * f / ry; pts[b].y += dy * f / ry;
+        }
+      }
+      for (const p of pts) { p.x = Math.max(A.x, Math.min(A.x + A.w, p.x)); p.y = Math.max(A.y, Math.min(A.y + A.h, p.y)); }
+      if (!mexeu) break;
+    }
+    const linhas = [];
+    if (pts.length > 1) {
+      const dentro = [0], fora = pts.map((_, i) => i).slice(1);
+      while (fora.length) {
+        let melhor = null;
+        for (const a of dentro) for (const b of fora) {
+          const d = Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y);
+          if (!melhor || d < melhor[2]) melhor = [a, b, d];
+        }
+        linhas.push([melhor[0], melhor[1]]);
+        dentro.push(melhor[1]); fora.splice(fora.indexOf(melhor[1]), 1);
+      }
+    }
+    return { pts, linhas };
+  }
+
+  function pts_min(n) { return n > 30 ? 95 : 135; }
+
+  // brilho de cada estrela: sempre igual para o mesmo nome (0 a 1)
+  function brilhoDe(nome) { let h = 7; for (const ch of nome) h = (h * 33 + ch.charCodeAt(0)) >>> 0; return (h % 100) / 100; }
+
   async function fotoConstelacao(lista, caixa, bt, formato) {
     const story = formato === "story";
     bt.disabled = true; bt.textContent = "montando a foto...";
@@ -225,6 +272,12 @@ const Mural = (() => {
     gr = g.createLinearGradient(0, -170, 0, 170);
     gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(.5, "rgba(200,215,255,.10)"); gr.addColorStop(1, "rgba(255,255,255,0)");
     g.fillStyle = gr; g.fillRect(-W, -170, W * 2, 340); g.restore();
+    // nebulosas bem leves (roxo e verde-água)
+    for (const [nx, ny, nr, cor] of [[.18, .3, 420, "120,90,200"], [.85, .62, 460, "70,170,190"], [.4, .92, 380, "150,110,210"]]) {
+      gr = g.createRadialGradient(W * nx, Hh * ny, 0, W * nx, Hh * ny, nr);
+      gr.addColorStop(0, `rgba(${cor},.13)`); gr.addColorStop(1, `rgba(${cor},0)`);
+      g.fillStyle = gr; g.fillRect(0, 0, W, Hh);
+    }
     // estrelinhas de fundo (sempre iguais)
     let semente = 7; const r = () => (semente = (semente * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < 420; i++) {
@@ -232,46 +285,31 @@ const Mural = (() => {
       g.fillStyle = `rgba(255,${235 + r() * 20 | 0},${210 + r() * 45 | 0},${.25 + r() * .6})`;
       g.beginPath(); g.arc(r() * W, r() * Hh, tam, 0, 7); g.fill();
     }
+    // estrela cadente
+    gr = g.createLinearGradient(W * .7, T + 70, W * .9, T + 20);
+    gr.addColorStop(0, "rgba(255,245,220,0)"); gr.addColorStop(1, "rgba(255,245,220,.8)");
+    g.strokeStyle = gr; g.lineWidth = 2.5; g.lineCap = "round";
+    g.beginPath(); g.moveTo(W * .7, T + 70); g.lineTo(W * .9, T + 20); g.stroke();
     // área das estrelas da turma
     const A = story ? { x: 110, y: 640, w: W - 220, h: 900 } : { x: 90, y: 300, w: W - 180, h: Hh - 560 };
-    const pts = lista.map((it, i) => { const p = posicao(it, i); return { x: A.x + p[0] * A.w, y: A.y + p[1] * A.h, nome: it.nome.split(" ")[0] }; });
-    // afasta estrelas muito próximas (nomes não se encostam)
-    const MIN = pts.length > 30 ? 95 : 135;
-    for (let volta = 0; volta < 80; volta++) {
-      let mexeu = false;
-      for (let a = 0; a < pts.length; a++) for (let b = a + 1; b < pts.length; b++) {
-        const dx = pts[b].x - pts[a].x, dy = (pts[b].y - pts[a].y) * 1.6, d = Math.hypot(dx, dy) || 1;
-        if (d < MIN) {
-          const f = (MIN - d) / 2 / d; mexeu = true;
-          pts[a].x -= dx * f; pts[b].x += dx * f; pts[a].y -= dy * f / 1.6; pts[b].y += dy * f / 1.6;
-        }
-      }
-      for (const p of pts) { p.x = Math.max(A.x, Math.min(A.x + A.w, p.x)); p.y = Math.max(A.y, Math.min(A.y + A.h, p.y)); }
-      if (!mexeu) break;
+    const { pts, linhas } = constelacao(lista, A, pts_min(lista.length), 1.6);
+    // linhas com brilho suave
+    g.lineCap = "round";
+    for (const [lw, cor] of [[7, "rgba(255,220,150,.08)"], [1.6, "rgba(255,238,200,.5)"]]) {
+      g.strokeStyle = cor; g.lineWidth = lw;
+      for (const [a, b] of linhas) { g.beginPath(); g.moveTo(pts[a].x, pts[a].y); g.lineTo(pts[b].x, pts[b].y); g.stroke(); }
     }
-    // linhas: árvore mínima (Prim), parece constelação de verdade
-    if (pts.length > 1) {
-      const dentro = [0], fora = pts.map((_, i) => i).slice(1);
-      g.strokeStyle = "rgba(255,236,190,.38)"; g.lineWidth = 2; g.setLineDash([2, 7]); g.lineCap = "round";
-      while (fora.length) {
-        let melhor = null;
-        for (const a of dentro) for (const b of fora) {
-          const d = Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y);
-          if (!melhor || d < melhor[2]) melhor = [a, b, d];
-        }
-        g.beginPath(); g.moveTo(pts[melhor[0]].x, pts[melhor[0]].y); g.lineTo(pts[melhor[1]].x, pts[melhor[1]].y); g.stroke();
-        dentro.push(melhor[1]); fora.splice(fora.indexOf(melhor[1]), 1);
-      }
-      g.setLineDash([]);
-    }
-    // estrelas com brilho e nome
+    // estrelas: tamanho muda um pouco de pessoa para pessoa
     for (const p of pts) {
-      gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, 46);
-      gr.addColorStop(0, "rgba(255,240,190,.9)"); gr.addColorStop(.25, "rgba(240,200,110,.35)"); gr.addColorStop(1, "rgba(240,200,110,0)");
-      g.fillStyle = gr; g.beginPath(); g.arc(p.x, p.y, 46, 0, 7); g.fill();
-      g.strokeStyle = "rgba(255,248,225,.85)"; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(p.x - 18, p.y); g.lineTo(p.x + 18, p.y); g.moveTo(p.x, p.y - 18); g.lineTo(p.x, p.y + 18); g.stroke();
-      g.fillStyle = "#fffbea"; g.beginPath(); g.arc(p.x, p.y, 5.5, 0, 7); g.fill();
+      const k = .8 + brilhoDe(p.nome) * .45, R = 48 * k, L = 22 * k;
+      gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
+      gr.addColorStop(0, "rgba(255,240,190,.9)"); gr.addColorStop(.25, "rgba(240,200,110,.32)"); gr.addColorStop(1, "rgba(240,200,110,0)");
+      g.fillStyle = gr; g.beginPath(); g.arc(p.x, p.y, R, 0, 7); g.fill();
+      // estrela de 4 pontas (curvas finas)
+      g.fillStyle = "rgba(255,250,232,.95)"; g.beginPath();
+      g.moveTo(p.x, p.y - L); g.quadraticCurveTo(p.x, p.y, p.x + L * .8, p.y); g.quadraticCurveTo(p.x, p.y, p.x, p.y + L);
+      g.quadraticCurveTo(p.x, p.y, p.x - L * .8, p.y); g.quadraticCurveTo(p.x, p.y, p.x, p.y - L); g.fill();
+      g.fillStyle = "#fffdf4"; g.beginPath(); g.arc(p.x, p.y, 4.5 * k, 0, 7); g.fill();
       g.font = "30px 'Patrick Hand', sans-serif"; g.textAlign = "center";
       g.fillStyle = "rgba(255,240,205,.92)"; g.fillText(p.nome, p.x, p.y + 50);
     }
