@@ -3,8 +3,9 @@
 // Configuração do mural (frases e assinaturas da turma).
 // Enquanto url e chave estiverem vazios, o site mostra "o mural abre em breve".
 // Passo a passo para preencher: MURAL-PASSO-A-PASSO.md (na pasta do projeto).
-// A chave aqui é a "anon public" do Supabase: ela pode ficar pública,
-// quem protege os dados são as regras do banco (só aparece o que você aprovar).
+// A chave aqui é a "publishable" do Supabase: ela pode ficar pública,
+// quem protege os dados são as regras do banco (o site só envia e lê).
+// Sem aprovação: a frase aparece no mural assim que é enviada.
 // ─────────────────────────────────────────────────────────────
 const MURAL = {
   url: "https://nujctnqzkhntwlxhgscd.supabase.co",
