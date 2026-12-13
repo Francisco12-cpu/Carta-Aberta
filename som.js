@@ -122,7 +122,7 @@ const Som = (() => {
 
   function aplicar(o = {}) {
     if (!c) return;
-    const seg = o.rampa ?? 1.2;
+    const seg = o.rampa != null ? o.rampa : 1.2;
     rampa(musBus.gain, est.vol * .9, seg);
     if (est.vol <= 0) zeroEm = agora() + seg;
     rampa(ecoWet.gain, est.eco ? .55 : 0, 1);

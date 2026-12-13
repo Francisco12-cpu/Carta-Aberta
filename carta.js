@@ -517,12 +517,11 @@ function montarEnvelope() {
   const env = $("#envelope");
   env.addEventListener("click", async () => {
     if (env.classList.contains("aberto")) return;
-    Som.iniciar();
-    Som.musica({ vol: .8 });
-    Som.lacre();
     env.classList.add("aberto");
+    // som nunca pode travar a abertura (celular sem áudio, navegador velho)
+    try { Som.iniciar(); Som.musica({ vol: .8 }); Som.lacre(); } catch (e) {}
     await espera(750);
-    Som.papel();
+    try { Som.papel(); } catch (e) {}
     env.classList.add("subiu");
     await espera(900);
     abrirFolha(1);
