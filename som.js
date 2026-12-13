@@ -62,13 +62,13 @@ const Som = (() => {
 
   function iniciar() {
     if (virt !== null) return;
-    if (c) { if (c.state !== "running") c.resume(); return; }
+    if (c) { if (c.state !== "running" && c.resume) c.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     c = new AC();
     sessaoIOS();
     montarGrafo();
-    c.resume();
+    if (c.resume) c.resume();
     aplicar({ reiniciar: true });
     setInterval(agendar, 80);
     document.addEventListener("visibilitychange", () => {
@@ -320,8 +320,12 @@ const Som = (() => {
     }, 70);
   }
 
+  // nenhum erro de áudio pode travar a carta
+  const seguro = (f) => function () { try { return f.apply(null, arguments); } catch (e) { return undefined; } };
+  const fxSeguro = {};
+  for (const k in fx) fxSeguro[k] = seguro(fx[k]);
   return {
-    iniciar, musica, chuva, ...fx, iniciarOffline, avancar, renderizar,
+    iniciar: seguro(iniciar), musica: seguro(musica), chuva: seguro(chuva), ...fxSeguro, iniciarOffline, avancar, renderizar,
     pronto: () => !!c,
     mudo: () => mudo,
     alternarMudo() {

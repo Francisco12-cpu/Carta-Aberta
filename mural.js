@@ -37,22 +37,34 @@ const Mural = (() => {
     }
     requestAnimationFrame(medir);
     const ponto = (ev) => { const r = cv.getBoundingClientRect(); return [+((ev.clientX - r.left) / r.width).toFixed(3), +((ev.clientY - r.top) / r.height).toFixed(3)]; };
-    cv.addEventListener("pointerdown", (ev) => { cv.setPointerCapture(ev.pointerId); atual = [ponto(ev)]; tracos.push(atual); });
-    cv.addEventListener("pointermove", (ev) => {
+    const comeca = (ev) => { atual = [ponto(ev)]; tracos.push(atual); };
+    const move = (ev) => {
       if (!atual || total > 900) return;
       const p = ponto(ev), a = atual[atual.length - 1];
       if (Math.hypot(p[0] - a[0], p[1] - a[1]) < .006) return;
       atual.push(p); total++;
       g.beginPath(); g.moveTo(a[0] * cv.width, a[1] * cv.height); g.lineTo(p[0] * cv.width, p[1] * cv.height); g.stroke();
-    });
+    };
     const soltar = () => { atual = null; };
-    cv.addEventListener("pointerup", soltar); cv.addEventListener("pointercancel", soltar);
+    if (window.PointerEvent) {
+      cv.addEventListener("pointerdown", (ev) => { try { cv.setPointerCapture(ev.pointerId); } catch (e) {} comeca(ev); });
+      cv.addEventListener("pointermove", move);
+      cv.addEventListener("pointerup", soltar); cv.addEventListener("pointercancel", soltar);
+    } else {
+      // iPhone antigo: só eventos de toque e mouse
+      cv.addEventListener("touchstart", (ev) => { ev.preventDefault(); comeca(ev.touches[0]); }, { passive: false });
+      cv.addEventListener("touchmove", (ev) => { ev.preventDefault(); move(ev.touches[0]); }, { passive: false });
+      cv.addEventListener("touchend", soltar);
+      cv.addEventListener("mousedown", comeca); cv.addEventListener("mousemove", (ev) => { if (ev.buttons) move(ev); }); addEventListener("mouseup", soltar);
+    }
     return {
       tracos,
       limpar() { tracos.length = 0; total = 0; g.clearRect(0, 0, cv.width, cv.height); },
       vazio: () => tracos.reduce((s, t) => s + t.length, 0) < 4,
     };
   }
+
+  function guardado() { try { return localStorage.getItem("muralEnviado"); } catch (e) { return null; } }
 
   // desenha uma assinatura (fracao de 0 a 1 = até onde já foi desenhada)
   function redesenhar(tracos, g, w, h, fracao) {
@@ -86,7 +98,7 @@ const Mural = (() => {
     const caixa = painel("Deixe sua frase");
     if (!ligado()) return aviso(caixa, "O mural abre em breve. Volte aqui mais tarde para deixar sua frase e sua assinatura.");
     if (!aberto()) return aviso(caixa, "O mural não está aceitando frases agora. Mas você ainda pode ver o que a turma deixou.");
-    if (localStorage.getItem("muralEnviado")) aviso(caixa, "Você já mandou uma frase deste aparelho. Se mandar outra, as duas aparecem.");
+    if (guardado()) aviso(caixa, "Você já mandou uma frase deste aparelho. Se mandar outra, as duas aparecem.");
 
     const form = H("form", { class: "form-mural" }, caixa);
     H("label", { for: "mNome", texto: "Quem é você?" }, form);
@@ -123,7 +135,7 @@ const Mural = (() => {
           body: JSON.stringify({ nome, frase: frase.value.trim(), traco: ass.tracos }),
         });
         if (!r.ok) throw new Error(r.status);
-        localStorage.setItem("muralEnviado", "1");
+        try { localStorage.setItem("muralEnviado", "1"); } catch (e) {}
         form.innerHTML = "";
         aviso(form, "Enviado. Sua frase já está no mural. Obrigado.");
         Som.sinos();

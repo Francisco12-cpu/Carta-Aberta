@@ -420,8 +420,11 @@ const ESPECIAIS = {
       const link = location.origin + location.pathname;
       try {
         if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: document.title, url: link });
-        else { await navigator.clipboard.writeText(link); b2.textContent = TEXTOS.botoes.copiado; }
-      } catch (e) { /* a pessoa cancelou */ }
+        else if (navigator.clipboard) { await navigator.clipboard.writeText(link); b2.textContent = TEXTOS.botoes.copiado; }
+        else copiarVelho(link, b2);
+      } catch (e) {
+        if (!e || e.name !== "AbortError") copiarVelho(link, b2);
+      }
     });
     H("p", { class: "credito", texto: TEXTOS.credito }, c);
     acoes.classList.add("ve"); acoes2.classList.add("ve");
@@ -495,7 +498,13 @@ async function irPara(n, comTransicao = true) {
       irPara(n + 1);
     }
   } catch (e) {
-    if (e !== PARAR) console.error(e);
+    if (e === PARAR) return;
+    console.error(e);
+    // algo falhou nesta página: mostra o resto do texto direto e deixa seguir
+    try {
+      if (!pg.tipo && pg.itens) for (const it of pg.itens) if (typeof it === "string" && c.textContent.indexOf(it.slice(0, 30)) < 0) H("p", { texto: it.replace(/[{}\[\]]/g, "") }, c);
+      if (n < TOTAL && id === E.corrida) { await esperarVirar(id); irPara(n + 1); }
+    } catch (e2) { /* desistiu da página */ }
   }
 }
 
@@ -504,6 +513,17 @@ function aoTocarFolha(ev) {
   if (ev.target.closest("button, .recorte, a, #painel")) return;
   if (E.esperandoVirar) E.esperandoVirar();
   else E.apressar = true;
+}
+
+// copiar em navegador antigo (sem navigator.clipboard)
+function copiarVelho(link, bt) {
+  const t = H("textarea", { readonly: "" }, document.body);
+  t.value = link; t.style.position = "fixed"; t.style.opacity = "0";
+  t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  t.remove();
+  bt.textContent = ok ? TEXTOS.botoes.copiado : link;
 }
 
 // ── envelope (cena 0) ────────────────────────────────────────
