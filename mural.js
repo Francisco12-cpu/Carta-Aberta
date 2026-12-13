@@ -161,6 +161,10 @@ const Mural = (() => {
       return;
     }
     status.textContent = lista.length ? `${lista.length} ${lista.length === 1 ? "pessoa deixou" : "pessoas deixaram"} um pedacinho aqui. Toque nos pontinhos.` : "Ainda não tem nenhuma frase aprovada. Seja a primeira pessoa.";
+    if (lista.length) {
+      const bFoto = H("button", { class: "botao principal foto", type: "button", texto: "foto da constelação para o Instagram" }, caixa);
+      bFoto.addEventListener("click", () => { if (!bFoto.dataset.pronta) fotoConstelacao(lista, caixa, bFoto); });
+    }
     const ceu = H("div", { class: "ceu" }, caixa);
     const cartao = H("div", { class: "cartao-frase", hidden: "" }, caixa);
     lista.forEach((item, i) => {
@@ -192,5 +196,117 @@ const Mural = (() => {
     }
   }
 
-  return { abrirFormulario, abrirMural };
+  // ── foto da constelação (post do Instagram, 1080x1350) ──
+  // mesma posição de cada estrela do mural; linhas ligam as estrelas mais próximas
+  function posicao(item, i) {
+    let hsh = 0; for (const ch of item.nome + i) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+    return [(6 + (hsh % 880) / 10) / 100, (8 + ((hsh >>> 10) % 820) / 10) / 100];
+  }
+
+  async function fotoConstelacao(lista, caixa, bt) {
+    bt.disabled = true; bt.textContent = "montando a foto...";
+    try { if (document.fonts) await Promise.all([document.fonts.load("700 90px Caveat"), document.fonts.load("40px 'Patrick Hand'")]); } catch (e) {}
+    const W = 1080, Hh = 1350;
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = Hh;
+    const g = cv.getContext("2d");
+    // céu
+    let gr = g.createRadialGradient(W * .5, Hh * 1.05, 50, W * .5, Hh * .6, Hh);
+    gr.addColorStop(0, "#4a7cb8"); gr.addColorStop(.45, "#1d3a66"); gr.addColorStop(1, "#0b1730");
+    g.fillStyle = gr; g.fillRect(0, 0, W, Hh);
+    // faixa de via láctea
+    g.save(); g.translate(W / 2, Hh / 2); g.rotate(-.5);
+    gr = g.createLinearGradient(0, -170, 0, 170);
+    gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(.5, "rgba(200,215,255,.10)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = gr; g.fillRect(-W, -170, W * 2, 340); g.restore();
+    // estrelinhas de fundo (sempre iguais)
+    let semente = 7; const r = () => (semente = (semente * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 420; i++) {
+      const tam = r() < .9 ? r() * 1.4 + .3 : r() * 2.2 + 1;
+      g.fillStyle = `rgba(255,${235 + r() * 20 | 0},${210 + r() * 45 | 0},${.25 + r() * .6})`;
+      g.beginPath(); g.arc(r() * W, r() * Hh, tam, 0, 7); g.fill();
+    }
+    // área das estrelas da turma
+    const A = { x: 90, y: 300, w: W - 180, h: Hh - 560 };
+    const pts = lista.map((it, i) => { const p = posicao(it, i); return { x: A.x + p[0] * A.w, y: A.y + p[1] * A.h, nome: it.nome.split(" ")[0] }; });
+    // afasta estrelas muito próximas (nomes não se encostam)
+    const MIN = pts.length > 30 ? 95 : 135;
+    for (let volta = 0; volta < 80; volta++) {
+      let mexeu = false;
+      for (let a = 0; a < pts.length; a++) for (let b = a + 1; b < pts.length; b++) {
+        const dx = pts[b].x - pts[a].x, dy = (pts[b].y - pts[a].y) * 1.6, d = Math.hypot(dx, dy) || 1;
+        if (d < MIN) {
+          const f = (MIN - d) / 2 / d; mexeu = true;
+          pts[a].x -= dx * f; pts[b].x += dx * f; pts[a].y -= dy * f / 1.6; pts[b].y += dy * f / 1.6;
+        }
+      }
+      for (const p of pts) { p.x = Math.max(A.x, Math.min(A.x + A.w, p.x)); p.y = Math.max(A.y, Math.min(A.y + A.h, p.y)); }
+      if (!mexeu) break;
+    }
+    // linhas: árvore mínima (Prim), parece constelação de verdade
+    if (pts.length > 1) {
+      const dentro = [0], fora = pts.map((_, i) => i).slice(1);
+      g.strokeStyle = "rgba(255,236,190,.38)"; g.lineWidth = 2; g.setLineDash([2, 7]); g.lineCap = "round";
+      while (fora.length) {
+        let melhor = null;
+        for (const a of dentro) for (const b of fora) {
+          const d = Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y);
+          if (!melhor || d < melhor[2]) melhor = [a, b, d];
+        }
+        g.beginPath(); g.moveTo(pts[melhor[0]].x, pts[melhor[0]].y); g.lineTo(pts[melhor[1]].x, pts[melhor[1]].y); g.stroke();
+        dentro.push(melhor[1]); fora.splice(fora.indexOf(melhor[1]), 1);
+      }
+      g.setLineDash([]);
+    }
+    // estrelas com brilho e nome
+    for (const p of pts) {
+      gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, 46);
+      gr.addColorStop(0, "rgba(255,240,190,.9)"); gr.addColorStop(.25, "rgba(240,200,110,.35)"); gr.addColorStop(1, "rgba(240,200,110,0)");
+      g.fillStyle = gr; g.beginPath(); g.arc(p.x, p.y, 46, 0, 7); g.fill();
+      g.strokeStyle = "rgba(255,248,225,.85)"; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(p.x - 18, p.y); g.lineTo(p.x + 18, p.y); g.moveTo(p.x, p.y - 18); g.lineTo(p.x, p.y + 18); g.stroke();
+      g.fillStyle = "#fffbea"; g.beginPath(); g.arc(p.x, p.y, 5.5, 0, 7); g.fill();
+      g.font = "30px 'Patrick Hand', sans-serif"; g.textAlign = "center";
+      g.fillStyle = "rgba(255,240,205,.92)"; g.fillText(p.nome, p.x, p.y + 50);
+    }
+    // textos
+    g.textAlign = "center"; g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 18;
+    g.fillStyle = "#f6e7bf"; g.font = "700 96px Caveat, cursive";
+    g.fillText("Constelação da", W / 2, 140); g.fillText("Informática 2", W / 2, 232);
+    g.shadowBlur = 0;
+    g.fillStyle = "rgba(246,231,191,.75)"; g.font = "36px 'Patrick Hand', sans-serif";
+    g.fillText("3INFO2, turma de 2026", W / 2, 282);
+    const n = lista.length;
+    g.fillStyle = "#f6e7bf"; g.font = "44px 'Patrick Hand', sans-serif";
+    g.fillText(`${n} ${n === 1 ? "estrela" : "estrelas"}. Cada uma é alguém da turma.`, W / 2, Hh - 170);
+    g.fillStyle = "rgba(246,231,191,.7)"; g.font = "32px 'Patrick Hand', sans-serif";
+    g.fillText("deixe a sua: francisco12-cpu.github.io/Carta-Aberta", W / 2, Hh - 115);
+    g.fillStyle = "rgba(246,231,191,.5)"; g.font = "26px 'Patrick Hand', sans-serif";
+    g.fillText("feito por Francisco Audir (@filho.af)", W / 2, Hh - 62);
+
+    // mostra a foto (segurar o dedo para salvar) e oferece compartilhar/baixar
+    const url = cv.toDataURL("image/png");
+    let vista = caixa.querySelector(".foto-constelacao");
+    if (!vista) { vista = H("div", { class: "foto-constelacao" }); bt.parentNode.insertBefore(vista, bt.nextSibling); }
+    vista.innerHTML = "";
+    H("img", { src: url, alt: "Constelação da Informática 2" }, vista);
+    H("p", { class: "painel-aviso", texto: "Se o botão não funcionar, segure o dedo na foto e salve." }, vista);
+    vista.scrollIntoView({ behavior: "smooth", block: "start" });
+    bt.disabled = false;
+    const nomeArq = "constelacao-info2.png";
+    // arquivo pronto ANTES do toque: o iPhone só deixa compartilhar logo depois do toque
+    const bin = atob(url.split(",")[1]), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    let arq = null;
+    try { arq = new File([bytes], nomeArq, { type: "image/png" }); } catch (e) {}
+    const baixar = () => { const a = H("a", { href: url, download: nomeArq }, document.body); a.click(); a.remove(); };
+    bt.onclick = () => {
+      if (arq && navigator.canShare && navigator.canShare({ files: [arq] })) {
+        navigator.share({ files: [arq], title: "Constelação da Informática 2" }).catch((e) => { if (!e || e.name !== "AbortError") baixar(); });
+      } else baixar();
+    };
+    bt.dataset.pronta = "1";
+    bt.textContent = (arq && navigator.canShare && navigator.canShare({ files: [arq] })) ? "compartilhar no Instagram" : "baixar a foto";
+  }
+
+  return { abrirFormulario, abrirMural, fotoConstelacao };
 })();

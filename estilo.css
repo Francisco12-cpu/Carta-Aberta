@@ -534,3 +534,8 @@ body.cor #poeira { opacity: 1; }
 @supports not (aspect-ratio: 1) {
   .acoes > *, .form-botoes > * { margin: 5px; }
 }
+
+/* foto da constelação para o Instagram */
+.foto-constelacao { margin: 14px 0 6px; text-align: center; }
+.foto-constelacao img { width: 100%; height: auto; border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+.painel-caixa > .botao.foto { display: block; margin: 4px auto 12px; background: #1d2f52; color: #f3ead4; }
